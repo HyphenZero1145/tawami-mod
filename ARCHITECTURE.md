@@ -1,8 +1,9 @@
 # Architecture
 
 Tawami currently targets Minecraft 1.21 / Fabric / Java 21. The active mod ID
-and Java root package are `tawami` and `me.mzy.tawami`. The outer folder name
-`tawami-1.21` is retained for local workspace paths, not as a version-copy strategy.
+and Java root package are `tawami` and `me.mzy.tawami`. The repository root
+`tawami-mod` holds shared libraries and game targets without limiting MC versions
+or future implementation languages.
 
 Read [module boundaries and migration behavior](docs/MODULES.md) before structural
 changes, and [model contracts](docs/MODELS.md) before powertrain changes.

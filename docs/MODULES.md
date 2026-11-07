@@ -1,8 +1,8 @@
 # Modules and portability
 
 Tawami currently targets Minecraft 1.21 / Fabric / Java 21 / Yarn 1.21+build.9.
-The outer `tawami-1.21` directory retains local launch/research paths. It is the
-code repository, not a copy to duplicate for another game version.
+The repository root `tawami-mod` contains shared libraries and game targets.
+Its name does not limit supported MC versions or future native implementations.
 
 ```text
 libraries/                         independent ordinary-Java Gradle build
