@@ -1,0 +1,73 @@
+plugins { id 'base' }
+
+def fabricTarget = ':minecraft:mc-1.21:fabric'
+tasks.register('verifyDistribution') {
+    group = 'verification'
+    dependsOn "${fabricTarget}:remapJar"
+    doLast {
+        def artifact = project(fabricTarget).tasks.named('remapJar').get().archiveFile.get().asFile
+        def projectClasses = new HashSet<String>()
+        def libraries = new HashSet<String>()
+        boolean shaderFound = false
+        def inspect
+        inspect = { java.util.zip.ZipInputStream input, String location ->
+            try {
+                for (def entry = input.nextEntry; entry != null; entry = input.nextEntry) {
+                    def name = entry.name
+                    if (name.startsWith('me/mzy/beamcraft/')) throw new GradleException('Retired package in ' + location)
+                    if (name.startsWith('me/mzy/tawami/') && name.endsWith('.class')) {
+                        if (!projectClasses.add(name)) throw new GradleException('Duplicate project class: ' + name)
+                        if (name.endsWith('Test.class')) throw new GradleException('Test class in distribution: ' + name)
+                    }
+                    if (name == 'assets/tawami/shaders/softbody_transform.vsh') shaderFound = true
+                    if (name.startsWith('META-INF/jars/') && name.endsWith('.jar')) {
+                        if (name.contains('regression')) throw new GradleException('Test fixtures in distribution')
+                        ['simulation', 'vehicle-assets', 'vehicle-visuals'].each { library ->
+                            if (name.tokenize('/').last().startsWith(library + '-')) libraries.add(library)
+                        }
+                        inspect(new java.util.zip.ZipInputStream(new ByteArrayInputStream(input.readAllBytes())), name)
+                    }
+                }
+            } finally { input.close() }
+        }
+        inspect(new java.util.zip.ZipInputStream(new FileInputStream(artifact)), artifact.name)
+        if (libraries.size() != 3 || !shaderFound) throw new GradleException('Missing production libraries or shader')
+        new java.util.zip.ZipFile(artifact).withCloseable { jar ->
+            def metadata = new groovy.json.JsonSlurper().parse(jar.getInputStream(jar.getEntry('fabric.mod.json')))
+            if (metadata.id != 'tawami' || metadata.name != 'Tawami') throw new GradleException('Incorrect mod identity')
+            metadata.entrypoints.values().flatten().each { entrypoint ->
+                if (jar.getEntry(entrypoint.replace('.', '/') + '.class') == null) throw new GradleException('Missing entrypoint: ' + entrypoint)
+            }
+            if (jar.getEntry('tawami.client.mixins.json') == null) throw new GradleException('Missing mixin configuration')
+        }
+        logger.lifecycle('Verified {}: {} project classes, three shared libraries, shader and Tawami metadata.', artifact.name, projectClasses.size())
+    }
+}
+tasks.named('check') {
+    dependsOn 'verifyDistribution', "${fabricTarget}:check",
+            gradle.includedBuild('tawami-libraries').task(':check'),
+            gradle.includedBuild('tawami-libraries').task(':regression:test')
+}
+tasks.named('build') {
+    dependsOn "${fabricTarget}:build", gradle.includedBuild('tawami-libraries').task(':build')
+}
+tasks.named('clean') {
+    dependsOn "${fabricTarget}:clean", gradle.includedBuild('tawami-libraries').task(':clean')
+}
+tasks.register('test') {
+    group = 'verification'
+    dependsOn "${fabricTarget}:test", gradle.includedBuild('tawami-libraries').task(':regression:test')
+}
+['runClient', 'runServer', 'configureClientLaunch'].each { name ->
+    tasks.register(name) { dependsOn "${fabricTarget}:${name}" }
+}
+tasks.register('propAcceptance') {
+    dependsOn "${fabricTarget}:propAcceptance", gradle.includedBuild('tawami-libraries').task(':regression:propAcceptance')
+}
+if (project.hasProperty('researchRoot')) {
+    def script = new File(file(project.property('researchRoot')), 'gradle/benchmarks.gradle')
+    def names = ['researchClasses'] + (script.getText('UTF-8') =~ /tasks\.register\('([^']+)'/).collect { it[1] }
+    names.unique().each { name ->
+        tasks.register(name) { dependsOn "${fabricTarget}:${name}" }
+    }
+}

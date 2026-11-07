@@ -1,0 +1,98 @@
+plugins { id 'base' }
+
+def sharedProperties = new Properties()
+file('../gradle.properties').withInputStream { sharedProperties.load(it) }
+subprojects {
+    apply plugin: 'java-library'
+    group = 'me.mzy.tawami'
+    version = sharedProperties.getProperty('mod_version')
+    repositories {
+        mavenCentral()
+        maven { url = 'https://libraries.minecraft.net/' }
+    }
+    java {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+        withSourcesJar()
+    }
+    tasks.withType(JavaCompile).configureEach {
+        options.release = 21
+        options.encoding = 'UTF-8'
+        options.compilerArgs += ['--add-modules', 'jdk.incubator.vector']
+    }
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        jvmArgs '--add-modules=jdk.incubator.vector'
+        workingDir rootProject.projectDir.parentFile
+    }
+    tasks.withType(Jar).configureEach {
+        from(rootProject.file('../LICENSE'))
+        from(rootProject.file('../THIRD_PARTY_NOTICES.md'))
+        from(rootProject.file('../SOURCE_PROVENANCE.md'))
+    }
+}
+project(':simulation') {
+    dependencies {
+        api 'it.unimi.dsi:fastutil:8.5.12'
+        api 'org.joml:joml:1.10.5'
+        implementation 'org.slf4j:slf4j-api:2.0.9'
+    }
+}
+project(':vehicle-assets') {
+    dependencies {
+        api project(':simulation')
+        api 'com.google.code.gson:gson:2.10.1'
+        implementation 'org.slf4j:slf4j-api:2.0.9'
+    }
+}
+project(':vehicle-visuals') {
+    dependencies {
+        api project(':vehicle-assets')
+        api 'org.lwjgl:lwjgl:3.3.3'
+        api 'org.lwjgl:lwjgl-assimp:3.3.3'
+        api 'org.lwjgl:lwjgl-opengl:3.3.3'
+    }
+}
+project(':regression') {
+    apply plugin: 'java-test-fixtures'
+    dependencies {
+        testFixturesApi project(':vehicle-visuals')
+        testFixturesImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+        testFixturesImplementation 'org.lwjgl:lwjgl-glfw:3.3.3'
+        testImplementation project(':vehicle-visuals')
+        testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+        testImplementation 'org.lwjgl:lwjgl-glfw:3.3.3'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        ['lwjgl', 'lwjgl-assimp', 'lwjgl-opengl', 'lwjgl-glfw'].each { name ->
+            def os = System.getProperty('os.name').toLowerCase()
+            def nativeClassifier = os.contains('win') ? 'natives-windows' : os.contains('mac') ? 'natives-macos' : 'natives-linux'
+            testRuntimeOnly "org.lwjgl:${name}:3.3.3:${nativeClassifier}"
+        }
+    }
+    tasks.named('test', Test) {
+        // Existing regressions also supply package-local rigs used by loader
+        // integration and optional research. Export one development-only suite.
+        testClassesDirs = sourceSets.testFixtures.output.classesDirs
+        classpath = sourceSets.testFixtures.runtimeClasspath + configurations.testRuntimeClasspath
+    }
+    tasks.register('propAcceptance', Test) {
+        group = 'verification'
+        testClassesDirs = sourceSets.testFixtures.output.classesDirs
+        classpath = sourceSets.testFixtures.runtimeClasspath + configurations.testRuntimeClasspath
+        filter { includeTestsMatching '*Prop*Test' }
+        systemProperty 'tawami.propGpu', 'true'
+    }
+}
+tasks.register('verifyBoundaries') {
+    group = 'verification'
+    def production = files(subprojects.collect { it.fileTree('src/main/java') { include '**/*.java' } })
+    inputs.files(production)
+    doLast {
+        def forbidden = ~/(?:net\.minecraft\.|net\.fabricmc\.|com\.mojang\.blaze3d\.|me\.mzy\.tawami\.(?:entity\.|network\.|Tawami\b))/
+        def violations = production.files.findAll { it.getText('UTF-8') =~ forbidden }
+        if (!violations.empty) throw new GradleException('Game dependency in shared Java libraries: ' + violations)
+    }
+}
+tasks.named('check') { dependsOn 'verifyBoundaries' }
+tasks.named('build') { dependsOn subprojects.collect { it.tasks.named('build') } }
+tasks.named('clean') { dependsOn subprojects.collect { it.tasks.named('clean') } }

@@ -1,0 +1,10 @@
+# Development documentation
+
+- [Architecture](../ARCHITECTURE.md): source layout, simulation ownership and builds.
+- [Modules](MODULES.md): portability boundaries, build commands and identity migration.
+- [Model contracts](MODELS.md): current induction equations and support boundaries.
+- [Source provenance](../SOURCE_PROVENANCE.md): inputs, attribution and replacement scope.
+- [Third-party notices](../THIRD_PARTY_NOTICES.md): component licenses.
+
+Historical research archives are outside this source snapshot. Their absence
+does not turn old observations into new measurements or broaden model validation.

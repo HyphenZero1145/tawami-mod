@@ -1,0 +1,92 @@
+# Current powertrain and induction contracts
+
+The project aims for stable, plausible driving with existing compatible fields,
+without per-vehicle edits, hidden profiles or redistributed assets. Unsupported
+topologies/invalid inputs are diagnosed. These are project approximations, not a
+reproduction of BeamNG internals. Original raw coefficient units remain unknown.
+
+## Powertrain
+
+`PowertrainSystem` owns synchronous engine prepare/advance and local coupling
+solves. Velocity Jacobians and their negative transpose route wheel/mount torque.
+Supported manual/sequential/DCT and hydraulic paths use shared passive kernels;
+ideal ratios/open splits compile to maps. Supported central/leaf locks, LSD,
+power-law viscous and splitshaft combinations have explicit admission limits.
+Automatic PRND/park scheduling, pneumatic compressors/reservoirs/air brakes and
+unaccepted multi-channel hydraulic LSD/viscous combinations are not complete.
+Hydraulic stator housing torque is not fully applied to the body in every path.
+
+Explicit authored capacities win. Missing ordinary dry/DCT/centrifugal/lockup
+capacities use a maintainer-selected 1.5 reserve on the NA peak, optionally times
+the admitted induction gain envelope. This is not a native default or safety
+certification. Explicit zero lockup stays zero; hydraulic coefficients are not
+multiplied by this dry-capacity policy.
+
+## Turbo
+
+Selected engine.turbocharger resolves an existing dictionary. Valid inputs
+automatically enable REQUEST supply and combustion gain; invalid/unsupported
+inputs retain NA with a diagnostic. Existing I/F/B/D, pressurePSI, engineDef,
+wastegateStart/Limit and optional pressureRatePSI provide project inputs.
+I,D must be positive, F/B nonnegative (missing F/B use project zero). Q is the
+signed pressurePSI curve sampled from shaft RPM; E is engineDef's third column
+at engine RPM. Linear interpolation is used. Axes start at zero and strictly
+increase; Q is nondecreasing, starts nonpositive and reaches positive pressure.
+Zero-start curves use the positive branch throughout, including zero plateaus.
+
+```text
+a=5.902026348688273; beta=12.102414528942916
+gamma=28.38325440928861; K=2.0897944225827487
+U=(D/I)*E(abs(engineRPM_begin))*P_request/100000
+gate=clamp((L-max(0,Q(w)))/(L-S),0,1)
+G=1 when Q<0, otherwise K
+w'=a*U*G*gate-(beta*F+gamma*B*w*w)/I; w>=0
+P_request=running ? max(0,T_available*actualOpening*torqueFactor*max(engineOmega_begin,0)) : 0
+demandGain=clamp((controllerThrottle-.01)/.01,0,1)
+target=running and engineRPM_begin>0 ? Q(w_begin)*demandGain : 0
+rate=target>p_begin ? authoredRiseRateOr25 : 150
+p_next=moveToward(p_begin,target,rate*ownerDt)
+combustionGain=max(0,1+p_begin*6894.757293168/101325)
+```
+
+w is shaft angular velocity (rad/s); p is a signed output-history proxy (PSI),
+not physical MAP. Reset initializes both to zero. Combustion gain is applied
+once to prepared combustion, excluding starter, friction and external load.
+REQUEST excludes mechanical rev-limit cuts but respects explicit torqueFactor,
+stall and opening. It is not certified exhaust heat or fuel power.
+
+Owner steps are at most 0.0005f s, with shaft subdivisions <=0.00025 s. RK4,
+branch events and analytical zero-supply losses share beginning-step engine
+inputs. Pressure advances once; failed advance rolls back axis/output state.
+Axis exits reject; out-of-engine-curve RPM temporarily coasts without supply.
+
+Missing gate S uses Qmax/2, missing L uses S+max(1,.05*S). Forward gear arrays
+extend their tail; neutral/reverse use componentwise minima. These are project
+policies. Near-closed thresholds .01/.02, missing rise25 and release150 are also
+uniform project approximations. Partial-opening transients, physical MAP, native
+gross torque and all-vehicle accuracy are not certified. Negative gain<1 has
+explicit project-assumption status. Historical failed fit goals are not erased.
+
+## Roots supercharger
+
+Only admitted roots/always-engaged inputs activate this path, not simultaneous
+turbo+SC. Existing r=gearRatio, k=pressurePSIPer1kRPM, R=pressureRatePSI,
+B=boostController, optional SC.maxRPM and engineMaxRPM define the pressure model.
+
+```text
+nSC=max(0,engineRPM)*r
+Nref=authoredSCmaxRPM if present, otherwise .85*engineMaxRPM*r
+target=k*nSC/1000*B(100*u)*min(1,20*clamp(u,0,1))*(1-.35*(nSC/Nref)^2)
+q_next=moveToward(q,target,R*dt); q0=0
+gain=1+q_begin*6894.757293168/101325
+addedViscousDamping=crankLossPer1kRPM*NA_peakTorque*30/(pi*1000)
+```
+
+The .35/.85 and 5%-opening interpolation are shared project choices informed
+by finite observations. The damping mapping does not assign SI units to the raw
+field. Positive over-speed evaluation holds the admitted endpoint, while actual
+engine speed/rev limiting remains independent. Reverse/stopped input vents the
+proxy. Gain multiplies prepared combustion once; added damping is handled once
+by the engine's implicit passive loss step. Output commits only after successful
+engine advance. Detailed real MAP, parasitic power and low-opening accuracy are
+not certified by this simplified model.

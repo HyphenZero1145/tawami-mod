@@ -1,0 +1,38 @@
+{
+	"schemaVersion": 1,
+	"id": "tawami",
+	"version": "${version}",
+	"name": "Tawami",
+	"description": "Experimental soft-body vehicle simulation inspired by BeamNG-style physics.",
+	"authors": [
+		"M1AO"
+	],
+	"license": ["GPL-3.0-only", "CC0-1.0"],
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"me.mzy.tawami.Tawami"
+		],
+		"client": [
+			"me.mzy.tawami.client.TawamiClient"
+		],
+		"fabric-datagen": [
+			"me.mzy.tawami.client.TawamiDataGenerator"
+		]
+	},
+	"mixins": [
+		{
+			"config": "tawami.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"breaks": {
+		"beamcraft": "*"
+	},
+	"depends": {
+		"fabricloader": ">=0.19.2",
+		"minecraft": "~1.21",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}

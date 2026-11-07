@@ -1,0 +1,15 @@
+.gradle/
+build/
+out/
+run/
+logs/
+.idea/
+.vscode/
+*.iml
+*.hprof
+*.jfr
+hs_err_*.log
+replay_*.log
+__pycache__/
+*.py[cod]
+tmp/

@@ -1,0 +1,183 @@
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+	id 'maven-publish'
+}
+
+version = rootProject.mod_version
+group = rootProject.maven_group
+base { archivesName = 'tawami-fabric-mc1.21' }
+
+repositories {
+	// Loom adds the essential maven repositories to download Minecraft and
+	// libraries from automatically; Maven Central is declared for the JUnit 5
+	// test dependencies below (and would serve any future runtime library).
+	mavenCentral()
+}
+
+loom {
+	splitEnvironmentSourceSets()
+    runs.configureEach { runDir '../../../run' }
+	runs {
+		client {
+			if (project.hasProperty('internalForceMode')) {
+				vmArg "-Dtawami.internalForceMode=${project.property('internalForceMode')}"
+				if (project.property('internalForceMode') in ['simd', 'simdFused']) vmArg '--add-modules=jdk.incubator.vector'
+			}
+			if (project.hasProperty('internalForceSimd')) {
+				vmArg "--add-modules=jdk.incubator.vector"
+				vmArg "-Dtawami.internalForceSimd=true"
+			}
+			if (project.hasProperty('internalForceSimdWidth')) {
+				vmArg "-Dtawami.internalForceSimdWidth=${project.property('internalForceSimdWidth')}"
+			}
+			if (project.hasProperty('traceFirstInterVehicle')) {
+				vmArg "-Dtawami.traceFirstInterVehicle=${project.property('traceFirstInterVehicle')}"
+			}
+			if (project.hasProperty('collisionSolver')) {
+				vmArg "-Dtawami.collisionSolver=${project.property('collisionSolver')}"
+			}
+			if (project.hasProperty('delayedContacts')) {
+				vmArg "-Dtawami.delayedContacts=${project.property('delayedContacts')}"
+			}
+		}
+	}
+
+	mods {
+		"tawami" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+
+}
+
+fabricApi {
+	configureDataGeneration {
+		client = true
+	}
+}
+
+dependencies {
+    implementation "me.mzy.tawami:simulation:${project.mod_version}"
+    implementation "me.mzy.tawami:vehicle-assets:${project.mod_version}"
+    implementation "me.mzy.tawami:vehicle-visuals:${project.mod_version}"
+    include "me.mzy.tawami:simulation:${project.mod_version}"
+    include "me.mzy.tawami:vehicle-assets:${project.mod_version}"
+    include "me.mzy.tawami:vehicle-visuals:${project.mod_version}"
+    testImplementation testFixtures("me.mzy.tawami:regression:${project.mod_version}")
+
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// 引入 LWJGL 3 的 Assimp 绑定与当前平台的本地库
+	implementation "org.lwjgl:lwjgl-assimp:3.3.3"
+	include "org.lwjgl:lwjgl-assimp:3.3.3"
+	include "org.lwjgl:lwjgl-assimp:3.3.3:natives-windows"
+	runtimeOnly "org.lwjgl:lwjgl-assimp:3.3.3:natives-windows"
+	runtimeOnly "org.lwjgl:lwjgl-assimp:3.3.3:natives-linux"
+	runtimeOnly "org.lwjgl:lwjgl-assimp:3.3.3:natives-macos"
+
+	// Loader integration tests; portable regressions live in libraries/regression.
+	testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
+	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+	useJUnitPlatform()
+}
+
+// Offline prop acceptance, including the real shader in a hidden OpenGL context.
+tasks.register('propAcceptance', Test) {
+	group = 'verification'
+	description = 'Checks rigid props without launching Minecraft (requires OpenGL 3.2).'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform()
+	filter {
+		includeTestsMatching '*Prop*Test'
+	}
+	systemProperty 'tawami.propGpu', 'true'
+}
+
+processResources {
+	inputs.property "version", project.version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": inputs.properties.version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+	it.options.compilerArgs += ['--add-modules', 'jdk.incubator.vector']
+}
+
+test {
+	// The vector kernel is isolated and its runtime path is opt-in; resolving the
+	// module here lets unit tests exercise both scalar and vector implementations.
+	jvmArgs '--add-modules=jdk.incubator.vector'
+}
+
+java {
+	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+	// if it is present.
+	// If you remove this line, sources will not be generated.
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+	inputs.property "projectName", project.name
+
+	from(rootProject.file("LICENSE")) {
+		rename { "${it}_${project.name}"}
+	}
+	from(rootProject.file("THIRD_PARTY_NOTICES.md")) {
+		rename { "THIRD_PARTY_NOTICES_${project.name}.md" }
+	}
+	from(rootProject.file("SOURCE_PROVENANCE.md"))
+}
+
+tasks.named("sourcesJar", Jar) {
+	from(rootProject.file("LICENSE")) {
+		rename { "${it}_${project.name}"}
+	}
+	from(rootProject.file("THIRD_PARTY_NOTICES.md")) {
+		rename { "THIRD_PARTY_NOTICES_${project.name}.md" }
+	}
+	from(rootProject.file("SOURCE_PROVENANCE.md"))
+}
+
+// configure the maven publication
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			from components.java
+		}
+	}
+
+	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+	repositories {
+		// Add repositories to publish to here.
+		// Notice: This block does NOT have the same function as the block in the top level.
+		// The repositories here will be used for publishing your artifact, not for
+		// retrieving dependencies.
+	}
+}
+
+// Optional experiments live in the sibling research directory.
+// An ordinary build never loads or requires that directory.
+if (project.hasProperty('researchRoot')) {
+    def researchDirectory = rootProject.file(project.property('researchRoot'))
+    def researchTasks = new File(researchDirectory, 'gradle/benchmarks.gradle')
+    if (!researchTasks.isFile()) throw new GradleException('Missing research task script: ' + researchTasks)
+    ext.researchDirectory = researchDirectory
+    apply from: researchTasks
+}
