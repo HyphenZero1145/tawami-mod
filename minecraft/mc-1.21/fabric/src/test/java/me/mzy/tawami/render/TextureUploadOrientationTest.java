@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TextureUploadOrientationTest {
 
     @Test
-    void beamCraftConventionRequiresNoUploadFlip() {
+    void tawamiConventionRequiresNoUploadFlip() {
         assertFalse(VehicleTextureUploader.requiresUploadFlip(
                 /* imageTopRowOrigin= */ true,
                 /* meshUvTopOrigin= */ true));
