@@ -22,6 +22,15 @@ policy, not a claim about upstream resolution. Repeated declarations from the
 same part source and parser-error records remain visible for compiler diagnostics.
 Callers without reliable part-source identities retain append behavior.
 
+A terminal `compressor` or `hydraulicPump` directly attached to a uniquely
+occupied, declared combustion-engine output port 2 or higher is retained as a
+diagnosed accessory while its physical load is ignored. This does not simulate
+compressed-air or hydraulic pressure, pneumatic brakes, or hydraulic actuators.
+The engine therefore receives no accessory drag from these devices.
+Inline, branched, malformed, or otherwise unrecognized accessory topology keeps
+the existing drive-rejection behavior. This rule does not classify an engine's
+`supercharger` reference as a separate mechanical device.
+
 Explicit authored capacities win. Missing ordinary dry/DCT/centrifugal/lockup
 capacities use a maintainer-selected 1.5 reserve on the NA peak, optionally times
 the admitted induction gain envelope. This is not a native default or safety

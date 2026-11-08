@@ -33,6 +33,9 @@ public final class BaselinePowertrainCompiler {
             Map.entry("combustionEngine", Set.of("inertia", "idleRPM", "maxRPM", "torque", "friction",
                     "dynamicFriction", "starterTorque", "starterMaxRPM", "starterSpinupTime", "crankingRPM", "revLimiterType", "numberOfOutputPorts")),
             Map.entry("compressor", Set.of("energyStorage", "pumpDisplacement")),
+            Map.entry("hydraulicPump", Set.of("pumpLoopEvent", "pumpSoundVolume", "pumpLoopNode", "pumpType",
+                    "pumpMaxDisplacement", "pumpWorkingPressure", "reliefOpeningPressure", "reliefPressureRange",
+                    "gearRatio", "accumulatorMaxVolume", "reliefValveArea", "hydraulicPTOConsumerCouplerNodeNames")),
             Map.entry("frictionClutch", Set.of("clutchTorque", "clutchStiffness", "clutchDampingRatio")),
             Map.entry("manualGearbox", Set.of("gearRatios")),
             Map.entry("sequentialGearbox", Set.of("gearRatios")),
@@ -78,8 +81,8 @@ public final class BaselinePowertrainCompiler {
             } else if (!"combustionEngine".equals(device.type())) errors.get(device).add("only combustionEngine may be an input root");
             if (device.inputIndex() < 0) errors.get(device).add("inputIndex must be a nonnegative integer");
         }
-        Set<Device> isolatedCompressors = new HashSet<>();
-        for (Device device : devices) if ("compressor".equals(device.type())) {
+        Set<Device> isolatedAuxiliaries = new HashSet<>();
+        for (Device device : devices) if (Set.of("compressor", "hydraulicPump").contains(device.type())) {
             Device parent=names.get(device.inputName());
             List<Device> siblings=parent==null?List.of():children.get(parent);
             long portUses=siblings.stream().filter(s->s.inputIndex()==device.inputIndex()).count();
@@ -92,17 +95,20 @@ public final class BaselinePowertrainCompiler {
             if(valid) {
                 children.get(parent).remove(device);
                 neighbors.get(parent).remove(device); neighbors.get(device).remove(parent);
-                isolatedCompressors.add(device);
-                diagnostics.add(device.name()+": compressor attachment retained but not simulated; compressor load, compressed-air pressure and pneumatic brakes are not modeled");
+                isolatedAuxiliaries.add(device);
+                if ("compressor".equals(device.type()))
+                    diagnostics.add(device.name()+": compressor attachment retained but not simulated; compressor load, compressed-air pressure and pneumatic brakes are not modeled");
+                else
+                    diagnostics.add(device.name()+": hydraulic pump attachment retained but not simulated; pump load, hydraulic pressure and connected actuators are not modeled");
                 for(String notice:device.inputNotices()) diagnostics.add(device.name()+": "+notice);
                 List<String> unmodeled=new ArrayList<>(); collectUnmodeled(device,children,unmodeled);
                 if(!unmodeled.isEmpty()) diagnostics.add(device.name()+": unmodeled accessory configuration retained: "+String.join("; ",unmodeled));
-            } else errors.get(device).add("compressor attachment must be a valid terminal engine accessory on a uniquely occupied declared port >=2; unknown attachment topology disables the drive");
+            } else errors.get(device).add(device.type()+" attachment must be a valid terminal engine accessory on a uniquely occupied declared port >=2; unknown attachment topology disables the drive");
         }
         List<Drive> candidates = new ArrayList<>();
         Set<Device> seen = new HashSet<>();
         for (Device seed : devices) {
-            if (seen.contains(seed) || isolatedCompressors.contains(seed)) { seen.add(seed); continue; }
+            if (seen.contains(seed) || isolatedAuxiliaries.contains(seed)) { seen.add(seed); continue; }
             List<Device> component = new ArrayList<>();
             collect(seed, neighbors, seen, component);
             List<String> failures = new ArrayList<>();
@@ -659,6 +665,15 @@ public final class BaselinePowertrainCompiler {
                 Object storage=device.parameters().get("energyStorage");
                 if(!(storage instanceof String name) || name.isBlank()) errors.add("compressor requires a nonempty energyStorage name");
                 positive(device,"pumpDisplacement",true,errors);
+            }
+            case "hydraulicPump" -> {
+                for (String key : List.of("pumpSoundVolume", "pumpMaxDisplacement", "pumpWorkingPressure",
+                        "reliefOpeningPressure", "reliefPressureRange", "gearRatio", "accumulatorMaxVolume", "reliefValveArea"))
+                    if (device.parameters().containsKey(key) && !finite(device.parameters().get(key)))
+                        errors.add(key + " must be a finite number when present");
+                for (String key : List.of("pumpLoopEvent", "pumpLoopNode", "pumpType"))
+                    if (device.parameters().containsKey(key) && !(device.parameters().get(key) instanceof String))
+                        errors.add(key + " must be a string when present");
             }
             case "frictionClutch" -> {
                 positive(device, "clutchTorque", false, errors);
