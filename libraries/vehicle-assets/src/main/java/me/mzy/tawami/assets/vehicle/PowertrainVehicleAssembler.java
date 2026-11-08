@@ -18,25 +18,13 @@ public final class PowertrainVehicleAssembler {
     public static ProjectTurboInputMapper.ScheduledAdmission admitTurbo(List<Map<String,Object>> parts,
                                                                          Map<String,Double> variables,
                                                                          String engineName) {
-        Device engine = findDevice(PowertrainInputAssembler.assemble(parts, variables), engineName);
-        var notices = new java.util.ArrayList<String>();
-        if (engine != null) notices.addAll(engine.inputNotices());
-        Map<String,Object> selected = PowertrainInputAssembler.selectedDictionaries(parts);
-        Object reference = engine == null ? null : engine.parameters().get("turbocharger");
-        Map<String,Object> dictionary = resolveDictionary(parts, variables, selected, reference, notices);
-        return ProjectTurboInputMapper.admitScheduled(engine, dictionary, notices);
+        return admitTurbo(PowertrainInputAssembler.assemble(parts, variables), parts, variables, engineName);
     }
 
     public static ProjectSuperchargerInputMapper.Admission admitSupercharger(List<Map<String,Object>> parts,
                                                                                 Map<String,Double> variables,
                                                                                 String engineName) {
-        Device engine = findDevice(PowertrainInputAssembler.assemble(parts, variables), engineName);
-        var notices = new java.util.ArrayList<String>();
-        if (engine != null) notices.addAll(engine.inputNotices());
-        Map<String,Object> selected = PowertrainInputAssembler.selectedDictionaries(parts);
-        Object reference = engine == null ? null : engine.parameters().get("supercharger");
-        Map<String,Object> dictionary = resolveDictionary(parts, variables, selected, reference, notices);
-        return ProjectSuperchargerInputMapper.admit(engine, dictionary, notices);
+        return admitSupercharger(PowertrainInputAssembler.assemble(parts, variables), parts, variables, engineName);
     }
 
     private static Device findDevice(List<Device> devices, String name) {
@@ -47,12 +35,24 @@ public final class PowertrainVehicleAssembler {
     public static void assembleInto(PowertrainSystem system, List<Map<String,Object>> selectedParts,
                                     Map<String,Double> variables) {
         List<Device> specs = PowertrainInputAssembler.assemble(selectedParts, variables);
+        assembleSpecsInto(system, selectedParts, variables, specs);
+    }
+
+    /** Uses selected-part identities to apply the asset-boundary same-name replacement policy. */
+    public static void assembleInto(PowertrainSystem system, List<Map<String,Object>> selectedParts,
+                                    Map<String,Double> variables, List<String> sourceNames) {
+        List<Device> specs = PowertrainInputAssembler.assemble(selectedParts, variables, sourceNames);
+        assembleSpecsInto(system, selectedParts, variables, specs);
+    }
+
+    private static void assembleSpecsInto(PowertrainSystem system, List<Map<String,Object>> selectedParts,
+                                          Map<String,Double> variables, List<Device> specs) {
         var superchargers = new LinkedHashMap<String,ProjectSuperchargerInputMapper.Admission>();
         var turbos = new LinkedHashMap<String,ProjectTurboInputMapper.ScheduledAdmission>();
         for (Device device : specs) if ("combustionEngine".equals(device.type())
                 && requested(device.parameters().get("supercharger"))) {
             try {
-                superchargers.put(device.name(), admitSupercharger(selectedParts, variables, device.name()));
+                superchargers.put(device.name(), admitSupercharger(specs, selectedParts, variables, device.name()));
             } catch (RuntimeException failure) {
                 superchargers.put(device.name(), new ProjectSuperchargerInputMapper.Admission(
                         ProjectSuperchargerInputMapper.Status.INVALID_INPUT, null,
@@ -62,7 +62,7 @@ public final class PowertrainVehicleAssembler {
         for (Device device : specs) if ("combustionEngine".equals(device.type())
                 && requested(device.parameters().get("turbocharger"))) {
             try {
-                turbos.put(device.name(), admitTurbo(selectedParts, variables, device.name()));
+                turbos.put(device.name(), admitTurbo(specs, selectedParts, variables, device.name()));
             } catch (RuntimeException failure) {
                 // An auxiliary admission failure cannot remove an otherwise valid NA drive.
                 turbos.put(device.name(), new ProjectTurboInputMapper.ScheduledAdmission(
@@ -71,6 +71,32 @@ public final class PowertrainVehicleAssembler {
             }
         }
         system.addSetup(specs, turbos, superchargers);
+    }
+
+    private static ProjectTurboInputMapper.ScheduledAdmission admitTurbo(List<Device> specs,
+                                                                          List<Map<String,Object>> parts,
+                                                                          Map<String,Double> variables,
+                                                                          String engineName) {
+        Device engine = findDevice(specs, engineName);
+        var notices = new java.util.ArrayList<String>();
+        if (engine != null) notices.addAll(engine.inputNotices());
+        Map<String,Object> selected = PowertrainInputAssembler.selectedDictionaries(parts);
+        Object reference = engine == null ? null : engine.parameters().get("turbocharger");
+        Map<String,Object> dictionary = resolveDictionary(parts, variables, selected, reference, notices);
+        return ProjectTurboInputMapper.admitScheduled(engine, dictionary, notices);
+    }
+
+    private static ProjectSuperchargerInputMapper.Admission admitSupercharger(List<Device> specs,
+                                                                                List<Map<String,Object>> parts,
+                                                                                Map<String,Double> variables,
+                                                                                String engineName) {
+        Device engine = findDevice(specs, engineName);
+        var notices = new java.util.ArrayList<String>();
+        if (engine != null) notices.addAll(engine.inputNotices());
+        Map<String,Object> selected = PowertrainInputAssembler.selectedDictionaries(parts);
+        Object reference = engine == null ? null : engine.parameters().get("supercharger");
+        Map<String,Object> dictionary = resolveDictionary(parts, variables, selected, reference, notices);
+        return ProjectSuperchargerInputMapper.admit(engine, dictionary, notices);
     }
 
     private static boolean requested(Object value) {

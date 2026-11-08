@@ -5,8 +5,11 @@ import me.mzy.tawami.simulation.physics.powertrain.BaselinePowertrainConfig;
 import me.mzy.tawami.assets.jbeam.BeamExpressionContext;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Selected-part powertrain configuration, independent of the legacy section merger.
  * Project policy: recursively overlay dictionaries in selection order, replace arrays,
@@ -16,19 +19,86 @@ public final class PowertrainInputAssembler {
 
     public static List<BaselinePowertrainConfig.Device> assemble(List<Map<String,Object>> parts,
                                                                  Map<String,Double> variables) {
+        return assembleParts(parts, variables, null);
+    }
+
+    /**
+     * Assemble selected part tables with source identity. Under Tawami's assembly policy,
+     * a valid named device from a later distinct part replaces the whole earlier record.
+     * Repeated names within one source remain visible for compiler diagnostics.
+     */
+    public static List<BaselinePowertrainConfig.Device> assemble(List<Map<String,Object>> parts,
+                                                                 Map<String,Double> variables,
+                                                                 List<String> sourceNames) {
+        if (sourceNames == null || sourceNames.size() != parts.size() || sourceNames.stream().anyMatch(java.util.Objects::isNull))
+            throw new IllegalArgumentException("sourceNames must contain one non-null part name per selected part");
+        return assembleParts(parts, variables, sourceNames);
+    }
+
+    private static List<BaselinePowertrainConfig.Device> assembleParts(List<Map<String,Object>> parts,
+                                                                        Map<String,Double> variables,
+                                                                        List<String> sourceNames) {
         Map<String,Object> shared = selectedDictionaries(parts);
         Map<String,Double> plain = new LinkedHashMap<>();
         variables.forEach((key,value) -> plain.put(key.startsWith("$") ? key.substring(1) : key,value));
         var context = BeamExpressionContext.of(plain,withLegacyExpressionAliases(shared));
         var result = new ArrayList<BaselinePowertrainConfig.Device>();
-        for (Map<String,Object> sourcePart : parts) {
+        var winners = new HashMap<String,Integer>();
+        var winnerSources = new HashMap<String,String>();
+        var sourcesSeen = new HashMap<String,Set<String>>();
+        var ambiguous = new HashSet<String>();
+        for (int partIndex = 0; partIndex < parts.size(); partIndex++) {
+            Map<String,Object> sourcePart = parts.get(partIndex);
             Map<String,Object> part = normalizeMap(sourcePart);
             if (!part.containsKey("powertrain")) continue;
             var input = new LinkedHashMap<>(shared);
             input.put("powertrain",part.get("powertrain"));
-            result.addAll(BaselinePowertrainParser.parsePart(input,variables,context));
+            List<BaselinePowertrainConfig.Device> parsed = BaselinePowertrainParser.parsePart(input,variables,context);
+            if (sourceNames == null) {
+                result.addAll(parsed);
+                continue;
+            }
+            String sourceName = sourceNames.get(partIndex);
+            for (BaselinePowertrainConfig.Device device : parsed) {
+                String name = device.name();
+                if (name == null || name.isBlank() || name.startsWith("!") || hasErrorMarker(device)) {
+                    if (name != null && !name.isBlank()) ambiguous.add(name);
+                    result.add(device);
+                    continue;
+                }
+                Set<String> seen = sourcesSeen.computeIfAbsent(name, ignored -> new HashSet<>());
+                boolean sameSourceRepeat = !seen.add(sourceName);
+                Integer previousIndex = winners.get(name);
+                if (previousIndex == null || ambiguous.contains(name)) {
+                    result.add(device);
+                    if (previousIndex == null) {
+                        winners.put(name, result.size() - 1);
+                        winnerSources.put(name, sourceName);
+                    }
+                    if (sameSourceRepeat) ambiguous.add(name);
+                } else if (sameSourceRepeat || sourceName.equals(winnerSources.get(name))) {
+                    ambiguous.add(name);
+                    result.add(device);
+                } else {
+                    BaselinePowertrainConfig.Device previous = result.set(previousIndex, null);
+                    var notices = new ArrayList<>(previous.inputNotices());
+                    notices.addAll(device.inputNotices());
+                    notices.add("Device '" + name + "': part '" + sourceName
+                            + "' replaces same-named declaration from part '" + winnerSources.get(name)
+                            + "' (Tawami policy)");
+                    var replacement = new BaselinePowertrainConfig.Device(device.type(), device.name(), device.inputName(),
+                            device.inputIndex(), device.parameters(), notices);
+                    result.add(replacement);
+                    winners.put(name, result.size() - 1);
+                    winnerSources.put(name, sourceName);
+                }
+            }
         }
-        return List.copyOf(result);
+        return result.stream().filter(java.util.Objects::nonNull).toList();
+    }
+
+    private static boolean hasErrorMarker(BaselinePowertrainConfig.Device device) {
+        return device.parameters().keySet().stream().anyMatch(key -> key.startsWith("!"));
     }
 
     public static Map<String,Object> selectedDictionaries(List<Map<String,Object>> parts) {

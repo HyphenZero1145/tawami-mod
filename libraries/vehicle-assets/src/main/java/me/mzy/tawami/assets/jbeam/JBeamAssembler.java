@@ -169,10 +169,10 @@ public class JBeamAssembler {
 
             // Powertrain owns recursive tuning/components overlays and per-source table scope.
             // It must not inherit the legacy section merger's shallow dictionary replacement.
+            List<Map<String,Object>> powertrainParts = me.mzy.tawami.assets.jbeam.powertrain.PowertrainCsvIncludes.resolve(
+                    activeParts.stream().map(entry -> toExpressionObject(entry.json)).toList(), assetRoots);
             me.mzy.tawami.assets.vehicle.PowertrainVehicleAssembler.assembleInto(vehicle.powertrain,
-                    me.mzy.tawami.assets.jbeam.powertrain.PowertrainCsvIncludes.resolve(
-                            activeParts.stream().map(entry -> toExpressionObject(entry.json)).toList(), assetRoots),
-                    globalVariables);
+                    powertrainParts, globalVariables, activeParts.stream().map(entry -> entry.partName).toList());
             // Controller instances are resolved against the named beams below, in
             // SoftBodyVehicle.finalizePhysicsSetup, after every part has been built.
             vehicle.setAdaptiveDamperSpecs(

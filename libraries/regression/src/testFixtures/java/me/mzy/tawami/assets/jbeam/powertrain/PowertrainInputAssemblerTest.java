@@ -2,6 +2,7 @@
 package me.mzy.tawami.assets.jbeam.powertrain;
 
 import org.junit.jupiter.api.Test;
+import me.mzy.tawami.simulation.physics.powertrain.BaselinePowertrainConfig;
 import java.util.List;
 import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
@@ -30,6 +31,82 @@ class PowertrainInputAssemblerTest {
         var devices=PowertrainInputAssembler.assemble(parts,Map.of());
         assertEquals(2,devices.get(0).parameters().get("gearRatio"));
         assertFalse(devices.get(1).parameters().containsKey("gearRatio"));
+    }
+
+    @Test void laterDistinctSourceReplacesWholeDeviceInDeterministicOrder() {
+        var parts = List.<Map<String,Object>>of(
+                Map.of("powertrain", List.of(HEADER,
+                        List.of("shaft", "transfercase", "driveshaft", 1,
+                                Map.of("oldOnly", 7, "shared", 1)),
+                        List.of("shaft", "unrelated", "engine", 1))),
+                Map.of("powertrain", List.of(HEADER,
+                        List.of("differential", "transfercase", "transferInput", 2,
+                                Map.of("newOnly", 9, "shared", 2)))));
+        var devices = PowertrainInputAssembler.assemble(parts, Map.of(), List.of("axle_part", "transfer_part"));
+
+        assertEquals(List.of("unrelated", "transfercase"), devices.stream().map(BaselinePowertrainConfig.Device::name).toList());
+        var replacement = devices.get(1);
+        assertEquals("differential", replacement.type());
+        assertEquals("transferInput", replacement.inputName());
+        assertEquals(2, replacement.inputIndex());
+        assertEquals(Map.of("newOnly", 9, "shared", 2), replacement.parameters());
+        assertTrue(replacement.inputNotices().stream().anyMatch(note -> note.contains("(Tawami policy)")));
+        assertEquals(Map.of("oldOnly", 7, "shared", 1),
+                ((List<?>) ((List<?>) parts.getFirst().get("powertrain")).get(1)).get(4));
+    }
+
+    @Test void replacementDoesNotLeakPriorTableScopeOrChangeDictionaryOverlay() {
+        var parts = List.<Map<String,Object>>of(
+                Map.of("powertrain", List.of(HEADER, Map.of("gearRatio", 4),
+                        List.of("shaft", "same", "engine", 1)),
+                        "components", Map.of("ratio", 2)),
+                Map.of("powertrain", List.of(HEADER, List.of("differential", "same", "engine", 2)),
+                        "components", Map.of("ratio", 3)));
+        var device = PowertrainInputAssembler.assemble(parts, Map.of(), List.of("part_a", "part_b")).getFirst();
+
+        assertEquals("differential", device.type());
+        assertFalse(device.parameters().containsKey("gearRatio"));
+        assertEquals(3, ((Map<?,?>) PowertrainInputAssembler.selectedDictionaries(parts).get("components")).get("ratio"));
+    }
+
+    @Test void sameSourceDuplicatesAndRepeatedSourceAfterReplacementStayAmbiguous() {
+        var duplicate = Map.<String,Object>of("powertrain", List.of(HEADER,
+                List.of("shaft", "same", "engine", 1), List.of("shaft", "same", "engine", 1)));
+        var third = Map.<String,Object>of("powertrain", List.of(HEADER,
+                List.of("shaft", "same", "engine", 1)));
+        assertEquals(3, PowertrainInputAssembler.assemble(List.of(duplicate, third), Map.of(),
+                List.of("part_a", "part_b")).size());
+
+        var a = Map.<String,Object>of("powertrain", List.of(HEADER, List.of("shaft", "same", "engine", 1)));
+        var b = Map.<String,Object>of("powertrain", List.of(HEADER, List.of("differential", "same", "engine", 1)));
+        var repeated = PowertrainInputAssembler.assemble(List.of(a, b, a), Map.of(),
+                List.of("part_a", "part_b", "part_a"));
+        assertEquals(2, repeated.size());
+        assertEquals(List.of("differential", "shaft"), repeated.stream().map(BaselinePowertrainConfig.Device::type).toList());
+        assertTrue(repeated.getFirst().inputNotices().stream()
+                .anyMatch(note -> note.contains("(Tawami policy)")));
+    }
+
+    @Test void parserErrorMarkedDeviceIsNeverHiddenByLaterValidDeclaration() {
+        var conflict = Map.<String,Object>of("powertrain", List.of(HEADER,
+                List.of("shaft", "same", "engine", 1, "invalid-extra-value")));
+        var valid = Map.<String,Object>of("powertrain", List.of(HEADER,
+                List.of("shaft", "same", "engine", 1)));
+        var errorThenValid = PowertrainInputAssembler.assemble(List.of(conflict, valid), Map.of(),
+                List.of("part_a", "part_b"));
+        var validThenError = PowertrainInputAssembler.assemble(List.of(valid, conflict), Map.of(),
+                List.of("part_a", "part_b"));
+
+        assertEquals(2, errorThenValid.size());
+        assertTrue(errorThenValid.getFirst().parameters().containsKey("!parseError"));
+        assertEquals(2, validThenError.size());
+        assertTrue(validThenError.getLast().parameters().containsKey("!parseError"));
+    }
+
+    @Test void noSourceApiRetainsConservativeAppendBehavior() {
+        var part = Map.<String,Object>of("powertrain", List.of(HEADER,
+                List.of("shaft", "same", "engine", 1)));
+        assertEquals(2, PowertrainInputAssembler.assemble(List.of(part, part), Map.of()).size());
     }
     @Test void arraysReplaceWholeValuesButNestedTuningPreservesOtherKeys() {
         var base=Map.<String,Object>of("a",Map.of("curve",List.of(1,2),"other",5));

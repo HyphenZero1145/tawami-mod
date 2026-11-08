@@ -16,6 +16,12 @@ Automatic PRND/park scheduling, pneumatic compressors/reservoirs/air brakes and
 unaccepted multi-channel hydraulic LSD/viscous combinations are not complete.
 Hydraulic stator housing torque is not fully applied to the body in every path.
 
+At the JBeam asset boundary, a valid same-named device from a later selected
+part replaces the complete earlier device record; this is a Tawami assembly
+policy, not a claim about upstream resolution. Repeated declarations from the
+same part source and parser-error records remain visible for compiler diagnostics.
+Callers without reliable part-source identities retain append behavior.
+
 Explicit authored capacities win. Missing ordinary dry/DCT/centrifugal/lockup
 capacities use a maintainer-selected 1.5 reserve on the NA peak, optionally times
 the admitted induction gain envelope. This is not a native default or safety
