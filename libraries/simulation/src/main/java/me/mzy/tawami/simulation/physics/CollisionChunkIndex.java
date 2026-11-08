@@ -132,9 +132,13 @@ final class CollisionChunkIndex {
     }
 
     void refit(double dtPredict) {
+        refit(dtPredict, false);
+    }
+
+    void refit(double dtPredict, boolean detailedTimings) {
         if (builtNodeCount != vehicle.nodes.count || builtTriangleCount != vehicle.triangles.count) rebuild();
 
-        long stageStarted = System.nanoTime();
+        long stageStarted = detailedTimings ? System.nanoTime() : 0L;
         NodeContainer nodes = vehicle.nodes;
         double entityX = vehicle.entityX, entityY = vehicle.entityY, entityZ = vehicle.entityZ;
         for (int node = 0; node < nodes.count; node++) {
@@ -154,8 +158,8 @@ final class CollisionChunkIndex {
             nodeMaxY[node] = Math.max(previousY, Math.max(y, futureY));
             nodeMaxZ[node] = Math.max(previousZ, Math.max(z, futureZ));
         }
-        long stageFinished = System.nanoTime();
-        refitNodeBoundsNanos = stageFinished - stageStarted;
+        long stageFinished = detailedTimings ? System.nanoTime() : 0L;
+        refitNodeBoundsNanos = detailedTimings ? stageFinished - stageStarted : 0L;
         stageStarted = stageFinished;
 
         stretchedNodeChunkCount = 0;
@@ -185,16 +189,16 @@ final class CollisionChunkIndex {
                 if (ratio > SPAN_WARNING_RATIO) stretchedNodeChunkCount++;
             }
         }
-        stageFinished = System.nanoTime();
-        refitNodeChunkBoundsNanos = stageFinished - stageStarted;
+        stageFinished = detailedTimings ? System.nanoTime() : 0L;
+        refitNodeChunkBoundsNanos = detailedTimings ? stageFinished - stageStarted : 0L;
         stageStarted = stageFinished;
         rebuildNodeChunkSap();
-        stageFinished = System.nanoTime();
-        refitChunkSapNanos = stageFinished - stageStarted;
+        stageFinished = detailedTimings ? System.nanoTime() : 0L;
+        refitChunkSapNanos = detailedTimings ? stageFinished - stageStarted : 0L;
         stageStarted = stageFinished;
-        rebuildNodeSaps();
-        stageFinished = System.nanoTime();
-        refitLocalSapsNanos = stageFinished - stageStarted;
+        rebuildNodeSaps(detailedTimings);
+        stageFinished = detailedTimings ? System.nanoTime() : 0L;
+        refitLocalSapsNanos = detailedTimings ? stageFinished - stageStarted : 0L;
         stageStarted = stageFinished;
 
         TriangleContainer triangles = vehicle.triangles;
@@ -213,8 +217,8 @@ final class CollisionChunkIndex {
             triangleMaxY[triangle] = Math.max(nodeMaxY[a], Math.max(nodeMaxY[b], nodeMaxY[c])) + margin;
             triangleMaxZ[triangle] = Math.max(nodeMaxZ[a], Math.max(nodeMaxZ[b], nodeMaxZ[c])) + margin;
         }
-        stageFinished = System.nanoTime();
-        refitTriangleBoundsNanos = stageFinished - stageStarted;
+        stageFinished = detailedTimings ? System.nanoTime() : 0L;
+        refitTriangleBoundsNanos = detailedTimings ? stageFinished - stageStarted : 0L;
         stageStarted = stageFinished;
 
         stretchedMeshletCount = 0;
@@ -249,7 +253,7 @@ final class CollisionChunkIndex {
                 if (ratio > SPAN_WARNING_RATIO) stretchedMeshletCount++;
             }
         }
-        refitMeshletBoundsNanos = System.nanoTime() - stageStarted;
+        refitMeshletBoundsNanos = detailedTimings ? System.nanoTime() - stageStarted : 0L;
     }
 
     int nodeChunkCount() { return nodeChunkStart.length - 1; }
@@ -509,8 +513,8 @@ final class CollisionChunkIndex {
         }
     }
 
-    private void rebuildNodeSaps() {
-        long stageStarted = System.nanoTime();
+    private void rebuildNodeSaps(boolean detailedTimings) {
+        long stageStarted = detailedTimings ? System.nanoTime() : 0L;
         for (int axis = 0; axis < 3; axis++) {
             int axisOffset = axisOffset(axis);
             for (int chunk = 0; chunk < nodeChunkCount(); chunk++) {
@@ -524,8 +528,8 @@ final class CollisionChunkIndex {
                 }
             }
         }
-        long stageFinished = System.nanoTime();
-        refitLocalKeyFillNanos = stageFinished - stageStarted;
+        long stageFinished = detailedTimings ? System.nanoTime() : 0L;
+        refitLocalKeyFillNanos = detailedTimings ? stageFinished - stageStarted : 0L;
         stageStarted = stageFinished;
 
         for (int axis = 0; axis < 3; axis++) {
@@ -536,8 +540,8 @@ final class CollisionChunkIndex {
                 Arrays.sort(sortedNodeKeys, start, end);
             }
         }
-        stageFinished = System.nanoTime();
-        refitLocalSortNanos = stageFinished - stageStarted;
+        stageFinished = detailedTimings ? System.nanoTime() : 0L;
+        refitLocalSortNanos = detailedTimings ? stageFinished - stageStarted : 0L;
         stageStarted = stageFinished;
 
         for (int axis = 0; axis < 3; axis++) {
@@ -553,7 +557,7 @@ final class CollisionChunkIndex {
                 }
             }
         }
-        refitLocalPrefixNanos = System.nanoTime() - stageStarted;
+        refitLocalPrefixNanos = detailedTimings ? System.nanoTime() - stageStarted : 0L;
         nodeSapsInitialized = true;
     }
 

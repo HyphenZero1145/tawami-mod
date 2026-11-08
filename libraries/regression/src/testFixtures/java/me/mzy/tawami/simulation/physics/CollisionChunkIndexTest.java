@@ -9,6 +9,39 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CollisionChunkIndexTest {
     @Test
+    void detailedRefitTimersDoNotChangeCollisionBoundsAndClearWhenDisabled() {
+        SoftBodyVehicle triangleVehicle = triangleVehicleAtOrigin();
+        SoftBodyVehicle nodeVehicle = new SoftBodyVehicle(null);
+        setNode(nodeVehicle, 0, 0.0f, 0.25f, 0.25f, true);
+        triangleVehicle.collisionChunks.rebuild();
+        nodeVehicle.collisionChunks.rebuild();
+
+        triangleVehicle.collisionChunks.refit(0.0, true);
+        nodeVehicle.collisionChunks.refit(0.0, true);
+        long measuredNanos = refitTimerNanos(triangleVehicle.collisionChunks)
+                + refitTimerNanos(nodeVehicle.collisionChunks);
+        assertTrue(measuredNanos > 0L, "detailed refit records stage timings");
+        SoftBodyCollisionManager detailedManager = new SoftBodyCollisionManager();
+        new CollisionPipeline(new VoxelSnapshot(), detailedManager)
+                .generateChunkCollisionCandidates(triangleVehicle, List.of(nodeVehicle));
+        int detailedContactCount = detailedManager.contactCount.get();
+        assertTrue(detailedContactCount > 0, "fixture produces a broadphase candidate");
+        int detailedNodeId = detailedManager.contactNodeId[0];
+
+        triangleVehicle.collisionChunks.refit(0.0, false);
+        nodeVehicle.collisionChunks.refit(0.0, false);
+        assertEquals(0L, refitTimerNanos(triangleVehicle.collisionChunks));
+        assertEquals(0L, refitTimerNanos(nodeVehicle.collisionChunks));
+        SoftBodyCollisionManager untimedManager = new SoftBodyCollisionManager();
+        new CollisionPipeline(new VoxelSnapshot(), untimedManager)
+                .generateChunkCollisionCandidates(triangleVehicle, List.of(nodeVehicle));
+        assertEquals(detailedContactCount, untimedManager.contactCount.get(),
+                "turning timing off preserves the collision result");
+        assertEquals(detailedNodeId, untimedManager.contactNodeId[0],
+                "turning timing off preserves the collision bounds and selected node");
+    }
+
+    @Test
     void completeTriangleFindsNodeEvenWhenItSpansSeveralNodeChunks() {
         SoftBodyVehicle triangleVehicle = new SoftBodyVehicle(null);
         setNode(triangleVehicle, 0, -10.0f, 0.0f, 0.0f, false);
@@ -341,6 +374,14 @@ class CollisionChunkIndexTest {
             vehicle.collisionChunks.rebuild();
             vehicle.collisionChunks.refit(0.0);
         }
+    }
+
+    private static long refitTimerNanos(CollisionChunkIndex index) {
+        return index.refitNodeBoundsNanos + index.refitNodeChunkBoundsNanos
+                + index.refitChunkSapNanos + index.refitLocalSapsNanos
+                + index.refitTriangleBoundsNanos + index.refitMeshletBoundsNanos
+                + index.refitLocalKeyFillNanos + index.refitLocalSortNanos
+                + index.refitLocalPrefixNanos;
     }
 
     private static void setNode(SoftBodyVehicle vehicle, int node, float x, float y, float z, boolean collision) {

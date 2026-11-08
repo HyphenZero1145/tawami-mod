@@ -21,6 +21,26 @@ class TawamiConfigTest {
     Path tempDir;
 
     @Test
+    void optionalDiagnosticsLoadWithoutConfigVersionOrKeyRewrite() throws Exception {
+        Path file = tempDir.resolve(TawamiConfig.FILE_NAME);
+        Files.writeString(file, """
+                {"diagnostics":{"physicsEventTrace":true,"physicsTraceKey":"key.keyboard.f9",
+                  "physicsDetailedTimings":true}}
+                """);
+        TawamiConfig config = TawamiConfig.load(tempDir);
+        assertTrue(config.diagnostics.physicsEventTrace);
+        assertTrue(config.diagnostics.physicsDetailedTimings);
+        assertEquals("key.keyboard.f9", config.diagnostics.physicsTraceKey);
+
+        Files.writeString(file, "{\"diagnostics\":{\"physicsTraceKey\":\"\"}}");
+        config = TawamiConfig.load(tempDir);
+        assertFalse(config.diagnostics.physicsDetailedTimings);
+        assertEquals("", config.diagnostics.physicsTraceKey);
+        assertEquals("", JsonParser.parseString(Files.readString(file)).getAsJsonObject()
+                .getAsJsonObject("diagnostics").get("physicsTraceKey").getAsString());
+    }
+
+    @Test
     void migratesLegacyConfigWithoutChangingItsValuesOrRemovingBackup() throws Exception {
         Path legacy = tempDir.resolve("beamcraft.json");
         String legacyJson = """

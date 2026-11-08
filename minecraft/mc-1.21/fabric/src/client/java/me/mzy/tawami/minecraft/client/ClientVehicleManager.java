@@ -668,7 +668,7 @@ public final class ClientVehicleManager {
      * Matches WorldRenderer.renderEntity exactly. Entity#getLerpedPos uses the
      * prevX/Y/Z fields instead, which are not the origin of the entity matrix.
      */
-    static Vec3d getRenderedEntityOrigin(Entity entity, float tickDelta) {
+    public static Vec3d getRenderedEntityOrigin(Entity entity, float tickDelta) {
         return new Vec3d(
                 MathHelper.lerp((double) tickDelta, entity.lastRenderX, entity.getX()),
                 MathHelper.lerp((double) tickDelta, entity.lastRenderY, entity.getY()),

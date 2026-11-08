@@ -1,0 +1,37 @@
+# Client HUD and diagnostics
+
+The text HUD follows the vehicle the local player is riding. It shows engine
+RPM, gear, turbo pressure and supercharger pressure. Total physics step time
+remains visible on foot; vehicle readouts hide when unmounted. F1 hides the entire
+HUD. Pressure values retain the model's PSI proxy meaning;
+they are not an additional manifold-pressure simulation.
+
+`/tawami debug beams on` enables beam wireframes; `off` disables them. Debug
+geometry uses published 200 Hz physics positions rather than live worker arrays.
+Normal beams are green, permanently deformed beams yellow, and broken beams red
+(kept visible to locate failures). Damage colors are captured at the joined tick
+barrier; precompression and actuator motion alone do not count as deformation.
+
+Optional settings in `config/tawami.json` (restart the client after editing):
+
+```json
+{
+  "diagnostics": {
+    "physicsEventTrace": true,
+    "physicsTraceKey": "key.keyboard.f8",
+    "physicsDetailedTimings": false
+  }
+}
+```
+
+`physicsTraceKey` uses a Minecraft key translation name, for example
+`key.keyboard.f9`. Missing, null, blank or invalid names fall back to F8.
+It supplies the default for the registered Minecraft key binding; a binding
+changed in Minecraft's Controls screen takes precedence. No config version or
+migration is needed for these optional settings.
+
+Ordinary play keeps total step timing and disables hot-loop stage clocks.
+`physicsDetailedTimings` enables stage clocks outside captures. Trace recording
+automatically enables stage clocks for its duration, including collision refit
+and local SAP breakdowns. Press the recording key again to save the capture in
+`tawami-traces/`. Detailed timings belong in diagnostics/captures, not the HUD.

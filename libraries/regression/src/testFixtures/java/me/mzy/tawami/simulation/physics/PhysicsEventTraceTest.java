@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class PhysicsEventTraceTest {
     @Test
@@ -129,6 +130,48 @@ class PhysicsEventTraceTest {
         trace.start(true);
         assertTrue(trace.timedOut(System.nanoTime() + 21_000_000_000L));
         assertTrue(trace.stop("no-response-timeout").formatCsv().contains("trigger_sequence=-1"));
+    }
+
+    @Test
+    void physicsWorldDetailedTimingsAreOptInAndAutomaticForEventTrace() throws Exception {
+        PhysicsWorld world = new PhysicsWorld();
+        assertTrue(!world.detailedTimingsEnabled());
+        double[] ordinary = runStep(world);
+        assertTrue(ordinary[0] > 0.0, "total tick timing remains available");
+        assertEquals(0.0, ordinary[2], "detailed substep timings default to zero");
+        assertEquals(0.0, ordinary[3], "detailed broadphase timing defaults to zero");
+
+        world.setDetailedTimingsEnabled(true);
+        assertTrue(world.detailedTimingsEnabled());
+        double[] manual = runStep(world);
+        assertTrue(manual[3] > 0.0, "manual timing opt-in measures the broadphase stage");
+
+        world.setDetailedTimingsEnabled(false);
+        Path outputDirectory = Files.createTempDirectory("tawami-trace-timings-");
+        try {
+            world.configureEventTrace(true, outputDirectory);
+            assertTrue(world.toggleEventTrace());
+            assertTrue(world.detailedTimingsEnabled(), "recording enables detailed timings automatically");
+            double[] traced = runStep(world);
+            assertTrue(traced[3] > 0.0, "trace timing includes detailed broadphase measurements");
+            assertTrue(!world.toggleEventTrace());
+            world.closeEventTrace();
+            assertTrue(!world.detailedTimingsEnabled(), "stopping the trace restores the configured setting");
+            assertEquals(0.0, runStep(world)[3], "ordinary timing is disabled again after trace capture");
+        } finally {
+            world.closeEventTrace();
+            try (var paths = Files.walk(outputDirectory)) {
+                for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(path);
+                }
+            }
+        }
+    }
+
+    private static double[] runStep(PhysicsWorld world) {
+        PhysicsWorld.PreparedStep prepared = world.prepareStep(0.0005);
+        PhysicsWorld.StepResult result = world.simulatePreparedStep(prepared);
+        return world.commitPreparedStep(result);
     }
 
     private static void record(PhysicsEventTrace trace, int substep, int resolved) {

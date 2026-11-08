@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import me.mzy.tawami.assets.vehicle.VehicleCatalog;
 import me.mzy.tawami.minecraft.client.TawamiClient;
+import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
 import me.mzy.tawami.simulation.physics.electrics.ElectricSignals;
 import me.mzy.tawami.minecraft.network.VehicleSpawnPayload;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -31,6 +32,11 @@ public final class ClientVehicleCommands {
                     .executes(context -> requestSpawn(context, ""))
                     .then(pcArgument);
             dispatcher.register(ClientCommandManager.literal("spawnvehicle").then(nameArgument));
+            dispatcher.register(ClientCommandManager.literal("tawami")
+                    .then(ClientCommandManager.literal("debug")
+                            .then(ClientCommandManager.literal("beams")
+                                    .then(ClientCommandManager.literal("on").executes(context -> setBeamDebug(context, true)))
+                                    .then(ClientCommandManager.literal("off").executes(context -> setBeamDebug(context, false))))));
             dispatcher.register(ClientCommandManager.literal("tawamilimiter")
                     .then(ClientCommandManager.literal("soft").executes(context->requestLimiter(context,2,"SOFT")))
                     .then(ClientCommandManager.literal("hard").executes(context->requestLimiter(context,1,"HARD")))
@@ -38,6 +44,11 @@ public final class ClientVehicleCommands {
         });
     }
 
+    private static int setBeamDebug(CommandContext<FabricClientCommandSource> context, boolean enabled) {
+        BeamDebugRenderer.setEnabled(enabled);
+        context.getSource().sendFeedback(Text.literal("Tawami beam wireframe " + (enabled ? "enabled" : "disabled")));
+        return 1;
+    }
     private static int requestLimiter(CommandContext<FabricClientCommandSource> context,int value,String label) {
         var vehicles=TawamiClient.PHYSICS_WORLD.vehicles;
         if(vehicles.isEmpty()) {

@@ -3,6 +3,7 @@
 - [Architecture](../ARCHITECTURE.md): source layout, simulation ownership and builds.
 - [Modules](MODULES.md): portability boundaries, build commands and identity migration.
 - [Model contracts](MODELS.md): current induction equations and support boundaries.
+- [Client diagnostics](CLIENT_DEBUG.md): HUD, beam wireframes and recording settings.
 - [Source provenance](../SOURCE_PROVENANCE.md): inputs, attribution and replacement scope.
 - [Third-party notices](../THIRD_PARTY_NOTICES.md): component licenses.
 

@@ -40,8 +40,12 @@ public final class TawamiConfig {
     }
 
     public static final class Diagnostics {
-        /** Enable the manual F8 start/stop substep trace recorder. */
+        /** Enable the manual start/stop substep trace recorder. */
         public boolean physicsEventTrace = false;
+        /** Optional Minecraft key translation name; null/blank uses key.keyboard.f8. */
+        public String physicsTraceKey;
+        /** Collect stage timings outside recordings. Total step timing is always retained. */
+        public boolean physicsDetailedTimings = false;
     }
 
     public static final class VehicleCache {
