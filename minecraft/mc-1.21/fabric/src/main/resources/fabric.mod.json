@@ -11,13 +11,13 @@
 	"environment": "*",
 	"entrypoints": {
 		"main": [
-			"me.mzy.tawami.Tawami"
+			"me.mzy.tawami.minecraft.Tawami"
 		],
 		"client": [
-			"me.mzy.tawami.client.TawamiClient"
+			"me.mzy.tawami.minecraft.client.TawamiClient"
 		],
 		"fabric-datagen": [
-			"me.mzy.tawami.client.TawamiDataGenerator"
+			"me.mzy.tawami.minecraft.client.TawamiDataGenerator"
 		]
 	},
 	"mixins": [

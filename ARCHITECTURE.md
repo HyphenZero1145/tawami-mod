@@ -9,7 +9,9 @@ Read [module boundaries and migration behavior](docs/MODULES.md) before structur
 changes, and [model contracts](docs/MODELS.md) before powertrain changes.
 
 The ordinary-Java build in `libraries/` owns simulation, asset assembly and
-portable visual processing. `minecraft/mc-1.21/fabric/` owns Minecraft entities,
+portable visual processing under `me.mzy.tawami.simulation`, `me.mzy.tawami.assets`
+and `me.mzy.tawami.visuals`. The `minecraft/mc-1.21/fabric/` target uses
+`me.mzy.tawami.minecraft` for Minecraft entities,
 world sampling, rendering integration, networking, entrypoints and mixins.
 `PhysicsStepHost` defines the caller-thread input/output barrier; worker physics
 must not consult live game state. Renderers consume published snapshots.

@@ -88,7 +88,7 @@ tasks.register('verifyBoundaries') {
     def production = files(subprojects.collect { it.fileTree('src/main/java') { include '**/*.java' } })
     inputs.files(production)
     doLast {
-        def forbidden = ~/(?:net\.minecraft\.|net\.fabricmc\.|com\.mojang\.blaze3d\.|me\.mzy\.tawami\.(?:entity\.|network\.|Tawami\b))/
+        def forbidden = ~/(?:net\.minecraft\.|net\.fabricmc\.|com\.mojang\.blaze3d\.|me\.mzy\.tawami\.minecraft\.)/
         def violations = production.files.findAll { it.getText('UTF-8') =~ forbidden }
         if (!violations.empty) throw new GradleException('Game dependency in shared Java libraries: ' + violations)
     }

@@ -18,8 +18,9 @@ Dependencies are `vehicle-assets -> simulation` and
 explicitly declare ordinary dependencies rather than borrowing MC's classpath.
 They do not apply Loom or resolve Minecraft. The visuals library uses
 Assimp/OpenGL; graphics backend independence is not claimed. `verifyBoundaries`
-rejects Minecraft/Fabric dependencies in shared production sources. Existing
-domain package suffixes such as `client.physics` do not imply a game dependency.
+rejects Minecraft/Fabric dependencies in shared production sources. Shared packages
+use `me.mzy.tawami.simulation.*`, `me.mzy.tawami.assets.*` and
+`me.mzy.tawami.visuals.*`; Fabric integration uses `me.mzy.tawami.minecraft.*`.
 
 ```powershell
 .\gradlew.bat --offline build
