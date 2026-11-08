@@ -1,9 +1,12 @@
 package me.mzy.tawami.assets.material;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonSyntaxException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Tests the shared relaxed-JSON preprocessor. Every {@code .jbeam} and
@@ -68,5 +71,23 @@ class RelaxedJsonTest {
         JsonObject json = RelaxedJson.parse("{\"list\": [1, 2, 3, ]}");
 
         assertEquals(3, json.getAsJsonArray("list").size());
+    }
+
+    @Test
+    void stripsOneTrailingCommaAfterACompleteRootContainer() {
+        assertEquals("{\"part\":{\"value\":1}}", RelaxedJson.clean("{\"part\":{\"value\":1}}, // end"));
+        assertEquals("[1,2]", RelaxedJson.clean("[1,2],"));
+
+        JsonObject json = RelaxedJson.parse("{\"text\":\"literal }, comma,\"},");
+        assertEquals("literal }, comma,", json.get("text").getAsString());
+    }
+
+    @Test
+    void doesNotRepairMultipleOrIncompleteRootValues() {
+        String multipleRoots = RelaxedJson.clean("{\"a\":1}, {\"b\":2},");
+        assertEquals("{\"a\":1},{\"b\":2},", multipleRoots);
+        assertThrows(JsonSyntaxException.class, () -> JsonParser.parseString(multipleRoots));
+        assertThrows(JsonSyntaxException.class, () -> JsonParser.parseString(RelaxedJson.clean("{\"a\":1,")));
+        assertThrows(JsonSyntaxException.class, () -> JsonParser.parseString(RelaxedJson.clean("{\"a\":1}, @")));
     }
 }

@@ -5,10 +5,13 @@ import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonReader;
 
 import java.io.StringReader;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 /**
  * Minimal helper for BeamNG's relaxed JSON dialect: C-style comments and
- * missing/trailing commas occur in real files (both *.jbeam and *.materials.json).
+ * missing/trailing commas occur in real files (both *.jbeam and *.materials.json),
+ * including a final comma after a complete root object.
  *
  * <p>The cleaning pass is the exact algorithm historically living in
  * {@code JBeamLoader.cleanJBeamSafe}; it was extracted here so JBeam parsing and
@@ -182,7 +185,100 @@ public final class RelaxedJson {
             i++;
         }
 
+        if (lastWasComma && out.length() > 0 && out.charAt(out.length() - 1) == ','
+                && hasOnlyWhitespaceOrCommentsAfterComma(input)) {
+            String withoutFinalComma = out.substring(0, out.length() - 1);
+            if (isSingleCompleteRootContainer(withoutFinalComma)) out.setLength(out.length() - 1);
+        }
+
         return out.toString();
+    }
+
+    private static boolean isSingleCompleteRootContainer(String json) {
+        Deque<Character> containers = new ArrayDeque<>();
+        boolean inString = false;
+        boolean escaped = false;
+        boolean rootStarted = false;
+        boolean rootClosed = false;
+
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') inString = false;
+                continue;
+            }
+            if (Character.isWhitespace(c)) continue;
+            if (c == '"') {
+                if (containers.isEmpty()) return false;
+                inString = true;
+                continue;
+            }
+            if (c == '{' || c == '[') {
+                if (containers.isEmpty()) {
+                    if (rootStarted || rootClosed) return false;
+                    rootStarted = true;
+                }
+                containers.push(c);
+                continue;
+            }
+            if (c == '}' || c == ']') {
+                if (containers.isEmpty()) return false;
+                char open = containers.pop();
+                if ((open == '{' && c != '}') || (open == '[' && c != ']')) return false;
+                if (containers.isEmpty()) rootClosed = true;
+                continue;
+            }
+            if (containers.isEmpty()) return false;
+        }
+        return rootStarted && rootClosed && containers.isEmpty() && !inString;
+    }
+
+    private static boolean hasOnlyWhitespaceOrCommentsAfterComma(String input) {
+        boolean inString = false;
+        boolean escaped = false;
+        boolean lineComment = false;
+        boolean blockComment = false;
+        char lastSignificant = 0;
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            char next = i + 1 < input.length() ? input.charAt(i + 1) : 0;
+            if (lineComment) {
+                if (c == '\n' || c == '\r') lineComment = false;
+                continue;
+            }
+            if (blockComment) {
+                if (c == '*' && next == '/') {
+                    blockComment = false;
+                    i++;
+                }
+                continue;
+            }
+            if (inString) {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') {
+                    inString = false;
+                    lastSignificant = c;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+                lastSignificant = c;
+            } else if (c == '/' && next == '/') {
+                lineComment = true;
+                i++;
+            } else if (c == '/' && next == '*') {
+                blockComment = true;
+                i++;
+            } else if (!Character.isWhitespace(c)) {
+                lastSignificant = c;
+            }
+        }
+        return lastSignificant == ',';
     }
 
     /**
