@@ -17,3 +17,7 @@ edits, profiles or manual calibration. Unknown original units remain unknown;
 project approximations must be identified as such. Experiments need a bounded
 question, fixed acceptance criteria and a recorded decision. Do not add states,
 models or training merely to reduce an already acceptable residual.
+
+For collision, internal-force or turbo performance work, read the matching topic
+brief under ../tawami-research/docs/knowledge/ first: it records what was already
+tried and rejected. Documentation only; main builds stay independent of that repo.
