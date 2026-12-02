@@ -13,10 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit tests for {@link MaterialLibrary#resolveMaterial}, the pure material
- * lookup precedence: direct {@code mapTo} in the vehicle namespace, then the
- * namespace's static glowMap alias target (vehicle, then common), then the
- * existing common fallback for the original key. In-memory maps only — no
- * filesystem, no GL, no Minecraft renderer.
+ * lookup precedence: authored direct {@code mapTo}, static glowMap alias target,
+ * empty direct placeholder, then the common fallback for the original key.
  */
 class MaterialLibraryResolveTest {
 
@@ -43,6 +41,27 @@ class MaterialLibraryResolveTest {
         MaterialDefinition resolved = MaterialLibrary.resolveMaterial(vehicle, aliases, common, "body");
 
         assertEquals("body", resolved.mapTo, "the direct vehicle mapTo must win");
+    }
+
+    @Test
+    void emptyGlowMapPlaceholderUsesTransparentOffMaterial() {
+        MaterialDefinition placeholder = def("""
+                {"mapTo":"lamp_shell","Stages":[{},{},{},{}],"translucentBlendOp":"None"}
+                """);
+        MaterialDefinition glass = def("""
+                {"mapTo":"lamp_glass","translucent":true,"translucentBlendOp":"PreMulAlpha",
+                 "Stages":[{"baseColorMap":"glass.dds","opacityMap":"glass_mask.dds"}]}
+                """);
+        Map<String, MaterialDefinition> vehicle = Map.of("lamp_shell", placeholder, "lamp_glass", glass);
+        Map<String, String> aliases = Map.of("lamp_shell", "lamp_glass");
+
+        MaterialDefinition resolved = MaterialLibrary.resolveMaterial(vehicle, aliases, null, "lamp_shell");
+        assertEquals(glass, resolved);
+        MaterialRenderPlan plan = MaterialRenderPlanner.plan(resolved);
+        assertEquals(MaterialRenderPlan.RenderMode.TRANSLUCENT, plan.mode());
+        assertEquals("glass_mask.dds", plan.opacityPath());
+        assertEquals(placeholder,
+                MaterialLibrary.resolveMaterial(vehicle, Map.of("lamp_shell", "missing"), null, "lamp_shell"));
     }
 
     @Test

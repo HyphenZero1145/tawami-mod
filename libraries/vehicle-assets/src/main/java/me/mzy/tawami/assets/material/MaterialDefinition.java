@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Immutable descriptor for one BeamNG material, derived from a
@@ -19,6 +20,9 @@ import java.util.List;
  * preserved here for diagnostics.
  */
 public final class MaterialDefinition {
+
+    private static final Set<String> PLACEHOLDER_FIELDS = Set.of(
+            "class", "name", "mapTo", "persistentId", "Stages", "translucentBlendOp");
 
     /** Material name from the {@code name} field, falling back to the JSON key. */
     public final String name;
@@ -98,11 +102,12 @@ public final class MaterialDefinition {
 
     /** Archive/path diagnostic identifying where this material was defined. */
     public final String source;
+    final boolean glowMapPlaceholder;
 
     MaterialDefinition(String name, String mapTo, int activeLayers,
                        List<MaterialStage> stages, RgbaColor baseColorFactor,
                        float alphaRef, boolean translucent, boolean doubleSided, Float opacityFactor,
-                       String translucentBlendOp, float version, String source) {
+                       String translucentBlendOp, float version, String source, boolean glowMapPlaceholder) {
         this.name = name;
         this.mapTo = mapTo;
         this.activeLayers = activeLayers;
@@ -115,6 +120,7 @@ public final class MaterialDefinition {
         this.translucentBlendOp = translucentBlendOp;
         this.version = version;
         this.source = source;
+        this.glowMapPlaceholder = glowMapPlaceholder;
     }
 
     /**
@@ -132,20 +138,38 @@ public final class MaterialDefinition {
         if (mapTo == null || mapTo.isEmpty()) mapTo = materialName;
         if (mapTo == null || mapTo.isEmpty()) return null;
 
+        JsonElement stages = json.get("Stages");
+        String blendOp = string(json, "translucentBlendOp");
         return new MaterialDefinition(
                 name,
                 mapTo,
                 integer(json, "activeLayers", 1),
-                parseStages(json.get("Stages")),
+                parseStages(stages),
                 parseColorFactor(json),
                 normalizeAlphaRef(number(json, "alphaRef", 0f)),
                 bool(json, "translucent", false),
                 bool(json, "doubleSided", false),
                 parseOpacityFactor(json),
-                string(json, "translucentBlendOp"),
+                blendOp,
                 number(json, "version", 0f),
-                source
+                source,
+                isGlowMapPlaceholder(json, stages, blendOp)
         );
+    }
+
+    private static boolean isGlowMapPlaceholder(JsonObject json, JsonElement stages, String blendOp) {
+        // Inspect the original fields so even unsupported render settings count as authored data.
+        if (stages == null || !stages.isJsonArray() || stages.getAsJsonArray().isEmpty()
+                || !PLACEHOLDER_FIELDS.containsAll(json.keySet())
+                || (json.has("translucentBlendOp") && !"None".equalsIgnoreCase(blendOp))) {
+            return false;
+        }
+        for (JsonElement stage : stages.getAsJsonArray()) {
+            if (!stage.isJsonObject() || !stage.getAsJsonObject().entrySet().isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static List<MaterialStage> parseStages(JsonElement stagesElement) {

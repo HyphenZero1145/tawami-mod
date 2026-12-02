@@ -49,9 +49,9 @@ import java.util.Set;
  * {@link RelaxedJson} cleaner) for {@code glowMap} sections and each entry's
  * {@code off} material is indexed as a namespace-scoped static alias
  * {@code glowMap-key -> off-target} (see {@link GlowMapAliasExtractor}). The
- * DAE only knows raw mesh material names (e.g. {@code pickup_lowbeamglass}),
- * which usually have no {@code mapTo} of their own; the alias redirects them to
- * the real lights-off material ({@code pickup_lightglass}). Alias resolution is
+ * DAE only knows raw mesh material names (e.g. {@code pickup_lowbeamglass}).
+ * A name with no direct definition or only empty stages can resolve through
+ * the alias to the lights-off material ({@code pickup_lightglass}). Alias resolution is
  * scoped to the requesting namespace and can never leak across vehicles. Live
  * emissive switching ({@code on}/{@code on_intense}) remains out of scope.
  * Deformation switching is selected per flexbody by the renderer using the
@@ -223,9 +223,9 @@ public final class MaterialLibrary {
 
     /**
      * Scoped lookup with static-alias resolution. Resolution order is: the
-     * vehicle's own {@code mapTo} first, then the namespace's static glowMap
-     * alias target (itself resolved in the vehicle index, then common), then the
-     * existing common fallback for the original key. Case-insensitive
+     * vehicle's authored {@code mapTo} first, then the namespace's static glowMap
+     * alias target (itself resolved in the vehicle index, then common), then an
+     * empty direct placeholder or the common fallback for the original key. Case-insensitive
      * throughout. Alias resolution is scoped to {@code namespace} and can never
      * leak across vehicle namespaces.
      *
@@ -244,24 +244,19 @@ public final class MaterialLibrary {
     }
 
     /**
-     * Pure, unit-tested material resolution. Order: the vehicle's own
-     * {@code mapTo} first, then the namespace's static glowMap alias target
-     * (resolved in the vehicle index, then common), then the existing common
-     * fallback for the original key. {@code aliasIndex} is the requesting
-     * namespace's alias map only, so aliases can never leak across vehicle
-     * namespaces. Any of the maps may be null.
+     * Resolves a lower-case material key. Any of the maps may be null.
      */
     static MaterialDefinition resolveMaterial(Map<String, MaterialDefinition> vehicleIndex,
                                               Map<String, String> aliasIndex,
                                               Map<String, MaterialDefinition> commonIndex,
                                               String key) {
-        MaterialDefinition def = vehicleIndex == null ? null : vehicleIndex.get(key);
-        if (def != null) {
-            return def; // 1. direct mapTo in the vehicle namespace
+        MaterialDefinition direct = vehicleIndex == null ? null : vehicleIndex.get(key);
+        if (direct != null && !direct.glowMapPlaceholder) {
+            return direct;
         }
         String aliasTarget = aliasIndex == null ? null : aliasIndex.get(key);
         if (aliasTarget != null) {
-            def = vehicleIndex == null ? null : vehicleIndex.get(aliasTarget);
+            MaterialDefinition def = vehicleIndex == null ? null : vehicleIndex.get(aliasTarget);
             if (def != null) {
                 return def; // 2a. alias target in the vehicle namespace
             }
@@ -270,7 +265,7 @@ public final class MaterialLibrary {
                 return def; // 2b. alias target in common
             }
         }
-        return commonIndex == null ? null : commonIndex.get(key); // 3. common fallback for the direct key
+        return direct != null || commonIndex == null ? direct : commonIndex.get(key);
     }
 
     /**
