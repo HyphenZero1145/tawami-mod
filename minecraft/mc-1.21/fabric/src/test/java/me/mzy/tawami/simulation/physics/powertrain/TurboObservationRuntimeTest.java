@@ -296,10 +296,10 @@ class TurboObservationRuntimeTest {
         assertTrue(v.powertrain.debugEngineLimiting());assertEquals(1,v.powertrain.debugActualThrottle());
         assertTrue(v.powertrain.turboObservedPower(0)>0,"partial limiting retains some combustion");
         v.electrics.set(ElectricSignals.THROTTLE_INPUT,1);v.electrics.set(ElectricSignals.CLUTCH_INPUT,1);
-        v.electrics.set(ElectricSignals.LIMITER_MODE_OVERRIDE,1);v.powertrain.solve(DT,v.electrics.snapshot());
-        assertEquals("HARD",v.powertrain.debugEngineLimiterType());assertEquals(0,v.powertrain.debugEngineLimiterCutFraction());
-        v.electrics.set(ElectricSignals.LIMITER_MODE_OVERRIDE,0);v.powertrain.solve(DT,v.electrics.snapshot());
+        v.powertrain.solve(DT,v.electrics.snapshot());
         assertEquals("SOFT",v.powertrain.debugEngineLimiterType());
+        assertTrue(v.powertrain.debugEngineLimiterCutFraction()>0&&v.powertrain.debugEngineLimiterCutFraction()<1);
+        assertEquals(2,v.powertrain.turboObservedSteps(0));assertTrue(v.powertrain.turboObservedAngularVelocity(0)>0);
         v.powertrain.reset();assertEquals(0,v.powertrain.debugEngineLimiterCutFraction());assertEquals("SOFT",v.powertrain.debugEngineLimiterType());
         v.powertrain.clear();assertEquals(0,v.powertrain.debugEngineLimiterCutFraction());assertEquals("HARD",v.powertrain.debugEngineLimiterType());
         devices.set(0,new Device("combustionEngine","engine","dummy",0,Map.of(
@@ -309,25 +309,22 @@ class TurboObservationRuntimeTest {
         assertTrue(fallback.powertrain.configurationDiagnostics().stream().anyMatch(s->s.contains("unsupported revLimiterType")));
     }
 
-    @Test void explicitLimiterTestSelectionUsesSnapshotsAndDoesNotResetTheShaft() {
+    @Test void unsupportedTimeBasedModeFallsBackToHardCutAtRedline() {
         var devices=new ArrayList<>(ordinaryOpenDevices());
         devices.set(0,new Device("combustionEngine","engine","dummy",0,Map.of(
                 "inertia",1,"idleRPM",800,"maxRPM",6000,"torque",100,"revLimiterType","timeBased")));
         var v=build(devices,true,false);initialEngine(v);selectForwardTwo(v);
         v.powertrain.engineState(0).angularVelocity=5950*Math.PI/30;
         v.electrics.set(ElectricSignals.THROTTLE_INPUT,1);v.electrics.set(ElectricSignals.CLUTCH_INPUT,1);
-        var old=v.electrics.snapshot();
-        v.electrics.set(ElectricSignals.LIMITER_MODE_OVERRIDE,2);
-        v.powertrain.solve(DT,old);assertEquals("HARD",v.powertrain.debugEngineLimiterType());
-        double before=v.powertrain.engineState(0).angularVelocity;
         v.powertrain.solve(DT,v.electrics.snapshot());
-        assertEquals("SOFT",v.powertrain.debugEngineLimiterType());
-        assertTrue(v.powertrain.debugEngineLimiterCutFraction()>0&&v.powertrain.debugEngineLimiterCutFraction()<1);
-        assertTrue(v.powertrain.engineState(0).angularVelocity>=before);
-        assertEquals(2,v.powertrain.turboObservedSteps(0));assertTrue(v.powertrain.turboObservedAngularVelocity(0)>0);
-        v.electrics.set(ElectricSignals.LIMITER_MODE_OVERRIDE,0);v.powertrain.solve(DT,v.electrics.snapshot());
         assertEquals("HARD",v.powertrain.debugEngineLimiterType());assertEquals(0,v.powertrain.debugEngineLimiterCutFraction());
-        v.electrics.set(ElectricSignals.LIMITER_MODE_OVERRIDE,2);v.powertrain.solve(DT,v.electrics.snapshot());
+
+        v.powertrain.engineState(0).angularVelocity=6100*Math.PI/30;
+        v.powertrain.solve(DT,v.electrics.snapshot());
+        assertEquals(1,v.powertrain.debugEngineLimiterCutFraction());
+        assertEquals(0,v.powertrain.engineCombustionTorque(0));
+        assertEquals(2,v.powertrain.turboObservedSteps(0));
+
         v.electrics.resetValues();v.powertrain.reset();v.powertrain.solve(DT,v.electrics.snapshot());
         assertEquals("HARD",v.powertrain.debugEngineLimiterType());assertEquals(0,v.powertrain.debugEngineLimiterCutFraction());
         assertTrue(v.powertrain.configurationDiagnostics().stream().anyMatch(s->s.contains("revLimiterType='timeBased'")));

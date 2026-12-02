@@ -8,9 +8,8 @@ import java.util.Locale;
  *
  * <p>All of that work happens on the client thread while a vehicle spawns, so
  * these lines exist to answer "which phase is actually costing the seconds"
- * during investigation rather than as ongoing telemetry. Nothing runs when
- * {@link #ENABLED} is false: {@link #start} returns 0, and every logger returns
- * without formatting.
+ * during investigation. When {@link #ENABLED} is false, {@link #start} returns 0,
+ * and the logging methods skip clock reads, duration formatting and output.
  *
  * <p>Per-file lines go through {@link #logSlowFile} so a single pathological file
  * stands out without printing one line per file — the JBeam scan alone touches
@@ -19,7 +18,7 @@ import java.util.Locale;
 public final class LoadTiming {
 
     /** Set to {@code true} to log load-phase timings. */
-    public static final boolean ENABLED = true;
+    public static final boolean ENABLED = false;
 
     /** Files slower than this are logged individually by {@link #logSlowFile}. */
     public static final double SLOW_FILE_MS = 20.0;

@@ -22,9 +22,8 @@ public final class PowertrainSystem implements PowertrainControlPort {
     private final Map<String,ProjectSuperchargerInputMapper.Admission> pendingSupercharger = new java.util.LinkedHashMap<>();
     private List<Device> inputDevices = List.of();
     private Unit[] units = new Unit[0];
-    private final int throttleId, clutchId, starterId, upId, downId,limiterOverrideId;
+    private final int throttleId, clutchId, starterId, upId, downId;
     private boolean turboTorqueEnabled=true;
-    private NaturallyAspiratedEngineSolver.LimiterMode limiterOverride;
     private ProjectTurboPreparedDriver.SupplyMode turboSupplyMode=ProjectTurboPreparedDriver.SupplyMode.REQUEST;
     private long consumedUp, consumedDown;
     private float throttle, pedal;
@@ -54,7 +53,6 @@ public final class PowertrainSystem implements PowertrainControlPort {
         throttleId = vehicle.electrics.register(ElectricSignals.THROTTLE_INPUT);
         clutchId = vehicle.electrics.register(ElectricSignals.CLUTCH_INPUT);
         starterId = vehicle.electrics.register(ElectricSignals.STARTER_INPUT);
-        limiterOverrideId=vehicle.electrics.register(ElectricSignals.LIMITER_MODE_OVERRIDE);
         upId = vehicle.electrics.register(ElectricSignals.SHIFT_UP_EVENT);
         downId = vehicle.electrics.register(ElectricSignals.SHIFT_DOWN_EVENT);
     }
@@ -304,9 +302,6 @@ public final class PowertrainSystem implements PowertrainControlPort {
     }
     public void solve(float dt, ElectricValues inputs) {
         if (!Float.isFinite(dt) || dt <= 0) return;
-        double selection=inputs.get(limiterOverrideId);
-        limiterOverride=selection==1?NaturallyAspiratedEngineSolver.LimiterMode.HARD:
-                selection==2?NaturallyAspiratedEngineSolver.LimiterMode.SOFT:null;
         setControls(axis(inputs.get(throttleId)), axis(inputs.get(clutchId)), inputs.get(starterId) > 0.5);
         long up = event(inputs.get(upId)), down = event(inputs.get(downId));
         long upSteps = up >= consumedUp ? up - consumedUp : 0;
@@ -325,7 +320,6 @@ public final class PowertrainSystem implements PowertrainControlPort {
     public void solve(float dt) {
         if (!Float.isFinite(dt) || dt <= 0) return;
         for (Unit unit : units) {
-            unit.effectiveLimiterMode=limiterOverride==null?unit.parameters.limiterMode():limiterOverride;
             unit.effectiveSupplyMode=turboSupplyMode;
 
             unit.effectiveThrottle = unit.externalControls ? unit.commandThrottle : throttle;
@@ -723,7 +717,7 @@ public final class PowertrainSystem implements PowertrainControlPort {
     private void advanceEngine(Unit unit,double dt,double load) {
         if(unit.supercharger!=null && unit.scActive) {
             try {
-                unit.supercharger.step(dt,unit.effectiveThrottle,unit.effectiveStarter,load,unit.torqueFactor,unit.effectiveLimiterMode);
+                unit.supercharger.step(dt,unit.effectiveThrottle,unit.effectiveStarter,load,unit.torqueFactor);
                 return;
             } catch(RuntimeException failure) {
                 unit.scActive=false;unit.scDiagnostic="SC disabled until reset: "+failure.getMessage();
@@ -731,10 +725,10 @@ public final class PowertrainSystem implements PowertrainControlPort {
         }
         if (unit.turboObserver==null) {
             NaturallyAspiratedEngineSolver.advance(NaturallyAspiratedEngineSolver.prepare(unit.engine,unit.parameters,dt,unit.effectiveThrottle,
-                    unit.effectiveStarter,load,unit.torqueFactor,unit.effectiveLimiterMode));
+                    unit.effectiveStarter,load,unit.torqueFactor));
         } else {
             unit.turboObserver.step(dt,unit.effectiveThrottle,unit.effectiveStarter,load,unit.torqueFactor,
-                    unit.gearbox.index(),unit.dct!=null && unit.dct.externalControl(),unit.effectiveLimiterMode,unit.effectiveSupplyMode,turboTorqueEnabled);
+                    unit.gearbox.index(),unit.dct!=null && unit.dct.externalControl(),unit.parameters.limiterMode(),unit.effectiveSupplyMode,turboTorqueEnabled);
         }
     }
     private void releaseTurboObservers() {
@@ -783,7 +777,7 @@ public final class PowertrainSystem implements PowertrainControlPort {
         running = first.engine.running;
         limiting = first.engine.limiterActive;
         limiterCutFraction=(float)first.engine.limiterCutFraction;
-        limiterType=first.effectiveLimiterMode.name();
+        limiterType=first.parameters.limiterMode().name();
         gearName = first.dct != null && first.dct.externalControl() ? "EXT" : first.gearbox.label();
         turboAngularVelocity = (float)turboObservedAngularVelocity(0);
         turboPressureTargetPSI = (float)turboObservedPressureTargetPSI(0);
@@ -792,11 +786,9 @@ public final class PowertrainSystem implements PowertrainControlPort {
         turboObservation = observationDiagnostic(first);
     }
     public void reset() {
-        limiterOverride=null;
         turboTorqueEnabled=true;
         turboSupplyMode=ProjectTurboPreparedDriver.SupplyMode.REQUEST;
         for (Unit unit : units) {
-            unit.effectiveLimiterMode=unit.parameters.limiterMode();
             unit.effectiveSupplyMode=turboSupplyMode;
             unit.effectiveDryCapacity=unit.nominalDryCapacity;
             unit.hydraulic=unit.nominalHydraulic;
@@ -904,7 +896,6 @@ public final class PowertrainSystem implements PowertrainControlPort {
         double torqueFactor = 1;
         final NaturallyAspiratedEngineSolver.State engine = new NaturallyAspiratedEngineSolver.State();
         final NaturallyAspiratedEngineSolver.Parameters parameters;
-        NaturallyAspiratedEngineSolver.LimiterMode effectiveLimiterMode;
         ProjectTurboPreparedDriver.SupplyMode effectiveSupplyMode=ProjectTurboPreparedDriver.SupplyMode.REQUEST;
         final ManualGearboxSolver gearbox;
         final CentrifugalClutchPolicy centrifugal;
@@ -1050,7 +1041,6 @@ public final class PowertrainSystem implements PowertrainControlPort {
                     friction,viscous,number(p,"starterTorque",inferredStarterTorque),
                     starterMaxRPM,number(p,"crankingRPM",idle * 0.25),
                     curve(p.get("torque"),max,0),curve(p.get("torque"),max,1),NaturallyAspiratedEngineSolver.limiterMode(p.get("revLimiterType")));
-            effectiveLimiterMode=parameters.limiterMode();
             Map<String,Object> gearboxParameters = drive.gearbox().parameters();
             List<?> ratios = (List<?>) gearboxParameters.getOrDefault("gearRatios",List.of(0,1));
             if ("cvtGearbox".equals(drive.gearbox().type())) {

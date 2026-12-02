@@ -7,6 +7,11 @@ reproduction of BeamNG internals. Original raw coefficient units remain unknown.
 
 ## Powertrain
 
+The assembled engine's `revLimiterType` selects the project limiter at
+`maxRPM`. `soft` tapers combustion torque near that speed, and `hard` cuts it
+at the threshold. A missing mode uses hard limiting. Unsupported modes such as
+`timeBased` also use hard limiting and produce a configuration diagnostic.
+
 `PowertrainSystem` owns synchronous engine prepare/advance and local coupling
 solves. Velocity Jacobians and their negative transpose route wheel/mount torque.
 Supported manual/sequential/DCT and hydraulic paths use shared passive kernels;

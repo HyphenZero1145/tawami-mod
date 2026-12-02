@@ -3,9 +3,7 @@ package me.mzy.tawami.minecraft.client.command;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import me.mzy.tawami.assets.vehicle.VehicleCatalog;
-import me.mzy.tawami.minecraft.client.TawamiClient;
 import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
-import me.mzy.tawami.simulation.physics.electrics.ElectricSignals;
 import me.mzy.tawami.minecraft.network.VehicleSpawnPayload;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -37,10 +35,6 @@ public final class ClientVehicleCommands {
                             .then(ClientCommandManager.literal("beams")
                                     .then(ClientCommandManager.literal("on").executes(context -> setBeamDebug(context, true)))
                                     .then(ClientCommandManager.literal("off").executes(context -> setBeamDebug(context, false))))));
-            dispatcher.register(ClientCommandManager.literal("tawamilimiter")
-                    .then(ClientCommandManager.literal("soft").executes(context->requestLimiter(context,2,"SOFT")))
-                    .then(ClientCommandManager.literal("hard").executes(context->requestLimiter(context,1,"HARD")))
-                    .then(ClientCommandManager.literal("authored").executes(context->requestLimiter(context,0,"authored"))));
         });
     }
 
@@ -49,17 +43,6 @@ public final class ClientVehicleCommands {
         context.getSource().sendFeedback(Text.literal("Tawami beam wireframe " + (enabled ? "enabled" : "disabled")));
         return 1;
     }
-    private static int requestLimiter(CommandContext<FabricClientCommandSource> context,int value,String label) {
-        var vehicles=TawamiClient.PHYSICS_WORLD.vehicles;
-        if(vehicles.isEmpty()) {
-            context.getSource().sendError(Text.literal("No HUD vehicle available"));return 0;
-        }
-        // Client writes only the synchronized electric bus; physics consumes its snapshot.
-        vehicles.getFirst().electrics.set(ElectricSignals.LIMITER_MODE_OVERRIDE,value);
-        context.getSource().sendFeedback(Text.literal("HUD vehicle limiter requested: "+label+" (temporary; vehicle reset clears override)"));
-        return 1;
-    }
-
     private static int requestSpawn(CommandContext<FabricClientCommandSource> context, String pcFile) {
         if (!ClientPlayNetworking.canSend(VehicleSpawnPayload.ID)) {
             context.getSource().sendError(Text.literal("The server does not support Tawami vehicle spawning"));
