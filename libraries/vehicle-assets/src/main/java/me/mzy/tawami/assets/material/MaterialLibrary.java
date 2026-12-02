@@ -92,9 +92,6 @@ public final class MaterialLibrary {
     /** namespace -> live instance count. */
     private static final Map<String, Integer> REF_COUNTS = new HashMap<>();
 
-    /** namespace (lowercase) -> texture sources owned by that vehicle, to unregister on release. */
-    private static final Map<String, List<File>> NAMESPACE_SOURCES = new HashMap<>();
-
     /** canonical source ids of the shared common sources (never namespace-released). */
     private static final Set<String> COMMON_SOURCE_IDS = new HashSet<>();
 
@@ -175,13 +172,13 @@ public final class MaterialLibrary {
         long totalStart = LoadTiming.start();
         if (!isCommonLoaded) {
             long commonStart = LoadTiming.start();
-            scanCommon(assetRoots);
+            scanMaterials(assetRoots, COMMON_NS);
             LoadTiming.log("  [materials] common namespace total", commonStart);
             isCommonLoaded = true;
         }
         if (!ns.equals(COMMON_NS)) {
             long vehicleStart = LoadTiming.start();
-            scanVehicle(assetRoots, ns);
+            scanMaterials(assetRoots, ns);
             LoadTiming.log("  [materials] " + ns + " namespace total", vehicleStart);
         }
         LoadTiming.log("  [materials] requireMaterials total (ns=" + ns + ")", totalStart);
@@ -202,12 +199,7 @@ public final class MaterialLibrary {
             NAMESPACE_SOURCE_IDS.remove(ns);
             if (!ns.equals(COMMON_NS)) {
                 DECODED_TEXTURES.releaseNamespace(ns);
-            }
-            List<File> sources = NAMESPACE_SOURCES.remove(ns);
-            if (sources != null) {
-                for (File source : sources) {
-                    LOCATOR.unregisterSource(source);
-                }
+                LOCATOR.unregisterScan(ns);
             }
             for (java.util.function.Consumer<String> listener : NAMESPACE_RELEASE_LISTENERS) {
                 try {
@@ -350,7 +342,7 @@ public final class MaterialLibrary {
      * succeeded but reading failed.
      */
     public static byte[] readTexture(String logicalPath) throws IOException {
-        TextureResource resource = LOCATOR.resolve(logicalPath);
+        TextureResource resource = resolveTexture(logicalPath);
         return resource == null ? null : LOCATOR.readBytes(resource);
     }
 
@@ -518,61 +510,23 @@ public final class MaterialLibrary {
     // Scanning
     // ------------------------------------------------------------------
 
-    private static void scanCommon(List<File> roots) {
-        NamespaceScan scan = AssetScanner.INSTANCE.scan(roots, COMMON_NS);
-        long indexStart = LoadTiming.start();
-        for (ResolvedEntry entry : scan.entries()) {
-            processScanEntry(entry, COMMON_NS, true);
-        }
-        LoadTiming.log("    material entries: " + scan.entries().size(), indexStart);
-
-        // Registering the containers is what makes the texture locator walk them
-        // (and index their zip central directories), so it is timed separately.
-        long sourceStart = LoadTiming.start();
-        for (AssetSource source : scan.sources()) {
-            LOCATOR.registerSource(source.file());
-            COMMON_SOURCE_IDS.add(canonicalPath(source.file()));
-        }
-        LoadTiming.log("    texture source registration: " + scan.sources().size(), sourceStart);
-    }
-
-    private static void scanVehicle(List<File> roots, String ns) {
-        // TODO(texture-vs-conflict-strategy): Texture paths are resolved by
-        // TextureResourceLocator's first-registered-source order, independently
-        // of the AssetScanner conflict strategy. This only diverges when two
-        // registered containers share a texture path with different content and
-        // BOTH hold a winning entry (partial vehicle overlap across roots); a
-        // full override is consistent because the shadowed root is never
-        // registered. Fix: expose the per-logical-path winner from AssetScanner
-        // and have the locator prefer that source (needs mtime for "newer").
+    private static void scanMaterials(List<File> roots, String ns) {
         NamespaceScan scan = AssetScanner.INSTANCE.scan(roots, ns);
-        List<File> ownedSources = new ArrayList<>();
-        Set<String> ownedSourceIds = new HashSet<>();
+        boolean common = ns.equals(COMMON_NS);
         long indexStart = LoadTiming.start();
         for (ResolvedEntry entry : scan.entries()) {
-            processScanEntry(entry, ns, false);
+            processScanEntry(entry, ns, common);
         }
         LoadTiming.log("    material entries: " + scan.entries().size(), indexStart);
 
         long sourceStart = LoadTiming.start();
+        LOCATOR.registerScan(scan);
+        Set<String> sourceIds = common ? COMMON_SOURCE_IDS
+                : NAMESPACE_SOURCE_IDS.computeIfAbsent(ns, ignored -> new HashSet<>());
         for (AssetSource source : scan.sources()) {
-            LOCATOR.registerSource(source.file());
-            ownedSources.add(source.file());
-            ownedSourceIds.add(canonicalPath(source.file()));
+            sourceIds.add(source.id());
         }
         LoadTiming.log("    texture source registration: " + scan.sources().size(), sourceStart);
-
-        NAMESPACE_SOURCES.put(ns, ownedSources);
-        NAMESPACE_SOURCE_IDS.put(ns, ownedSourceIds);
-    }
-
-    /** Canonical absolute path, or null when not resolvable. */
-    private static String canonicalPath(File file) {
-        try {
-            return file.getCanonicalPath();
-        } catch (IOException e) {
-            return file.getAbsolutePath();
-        }
     }
 
     /**

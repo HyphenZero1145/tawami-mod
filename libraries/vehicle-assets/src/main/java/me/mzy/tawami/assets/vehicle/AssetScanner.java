@@ -107,6 +107,13 @@ public final class AssetScanner {
         return p.startsWith("vehicles/" + ns + "/") || p.contains("/vehicles/" + ns + "/");
     }
 
+    /** Returns the conflict key, stripping optional mod wrappers around vehicles/. */
+    public static String logicalPath(String path) {
+        String normalized = path.replace('\\', '/').toLowerCase(Locale.ROOT);
+        int marker = normalized.lastIndexOf("/vehicles/");
+        return marker >= 0 ? normalized.substring(marker + 1) : normalized;
+    }
+
     /** True for a container literally named {@code common} or {@code common.zip}, case-insensitive. */
     public static boolean isLegacyCommonContainer(String name) {
         if (name == null) {

@@ -1,5 +1,10 @@
 package me.mzy.tawami.assets.material;
 
+import me.mzy.tawami.assets.vehicle.AssetScanner;
+import me.mzy.tawami.assets.vehicle.AssetSource;
+import me.mzy.tawami.assets.vehicle.NamespaceScan;
+import me.mzy.tawami.assets.vehicle.ResolvedEntry;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -28,6 +33,8 @@ import java.util.zip.ZipFile;
  *       slashes, so both {@code /vehicles/...} and {@code vehicles/...} work.</li>
  *   <li>Matching is case-insensitive while retaining the archive's real entry
  *       name for later reads.</li>
+ *   <li>Paths covered by a namespace scan use its conflict winner. Registered
+ *       containers also provide compatibility lookups for paths outside scans.</li>
  *   <li>A logical {@code *.png} reference falls back to the same-stem
  *       {@code *.dds} entry, because BeamNG material JSON paths usually say
  *       {@code .png} while archives ship {@code .dds}.</li>
@@ -80,11 +87,38 @@ final class TextureResourceLocator {
         }
     }
 
+    private record ScanIndex(List<AssetSource> sources, Map<String, ResolvedEntry> entries) {}
+
     private final List<Source> sources = new ArrayList<>();
     private final Map<String, Source> byCanonicalPath = new HashMap<>();
     private final Map<String, Integer> refCounts = new HashMap<>();
+    private final Map<String, ScanIndex> scans = new HashMap<>();
     // Null values cache misses too: unresolved material paths are requested every frame.
     private final Map<String, TextureResource> resolutions = new HashMap<>();
+
+    void registerScan(NamespaceScan scan) {
+        String namespace = scan.namespace();
+        unregisterScan(namespace);
+        Map<String, ResolvedEntry> entries = new HashMap<>();
+        for (ResolvedEntry entry : scan.entries()) {
+            entries.put(entry.logicalPath(), entry);
+        }
+        scans.put(namespace, new ScanIndex(scan.sources(), entries));
+        for (AssetSource source : scan.sources()) {
+            registerSource(source.file());
+        }
+        resolutions.clear();
+    }
+
+    void unregisterScan(String namespace) {
+        ScanIndex scan = scans.remove(namespace);
+        if (scan != null) {
+            for (AssetSource source : scan.sources()) {
+                unregisterSource(source.file());
+            }
+            resolutions.clear();
+        }
+    }
 
     /**
      * Indexes an archive or folder for later lookups, for one owning namespace.
@@ -198,7 +232,8 @@ final class TextureResourceLocator {
                 Map<String, String> index = source.zip ? zipIndex(source) : folderIndex(source);
                 String realEntry = smallestTailMatch(index, suffix);
                 if (realEntry != null) {
-                    return new TextureResource(source.file, realEntry, source.zip);
+                    TextureResource winner = scanWinner(realEntry);
+                    return winner != null ? winner : new TextureResource(source.file, realEntry, source.zip);
                 }
             }
         }
@@ -317,6 +352,10 @@ final class TextureResourceLocator {
     }
 
     private TextureResource lookup(String normalized) {
+        TextureResource winner = scanWinner(normalized);
+        if (winner != null) {
+            return winner;
+        }
         for (Source source : sources) {
             if (source.zip) {
                 String realEntry = zipIndex(source).get(normalized.toLowerCase(Locale.ROOT));
@@ -333,6 +372,30 @@ final class TextureResourceLocator {
             }
         }
         return null;
+    }
+
+    private TextureResource scanWinner(String path) {
+        String key = AssetScanner.logicalPath(path);
+        ResolvedEntry entry = null;
+        if (key.startsWith("vehicles/")) {
+            int namespaceEnd = key.indexOf('/', "vehicles/".length());
+            if (namespaceEnd >= 0) {
+                String namespace = key.substring("vehicles/".length(), namespaceEnd);
+                entry = scanEntry(namespace, key);
+            }
+        }
+        if (entry == null) {
+            entry = scanEntry("common", key);
+        }
+        if (entry == null || normalize(entry.entryName()) == null) {
+            return null;
+        }
+        return new TextureResource(new File(entry.source().id()), entry.entryName(), entry.isZip());
+    }
+
+    private ResolvedEntry scanEntry(String namespace, String key) {
+        ScanIndex scan = scans.get(namespace);
+        return scan == null ? null : scan.entries().get(key);
     }
 
     private Map<String, String> zipIndex(Source source) {

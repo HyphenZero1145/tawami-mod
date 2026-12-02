@@ -1,12 +1,19 @@
 package me.mzy.tawami.assets.material;
 
+import me.mzy.tawami.assets.vehicle.AssetScanner;
+import me.mzy.tawami.assets.vehicle.ConflictPolicy;
+import me.mzy.tawami.assets.vehicle.ConflictStrategy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -47,7 +54,9 @@ class TextureResourceLocatorTest {
     private static void writeZip(Path zip, Map<String, String> entries) throws IOException {
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(zip))) {
             for (Map.Entry<String, String> entry : entries.entrySet()) {
-                out.putNextEntry(new ZipEntry(entry.getKey()));
+                ZipEntry member = new ZipEntry(entry.getKey());
+                member.setTime(1_000_000_000_000L);
+                out.putNextEntry(member);
                 out.write(entry.getValue().getBytes(StandardCharsets.UTF_8));
                 out.closeEntry();
             }
@@ -123,6 +132,37 @@ class TextureResourceLocatorTest {
         assertNotNull(resource);
         assertEquals("vehicles/x/body.dds", resource.entryPath());
         assertArrayEquals("body".getBytes(StandardCharsets.UTF_8), locator.readBytes(resource));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"EARLIER_ROOT, loose", "LATER_ROOT, zip", "NEWER, loose"})
+    void partialOverlapUsesScannerWinnerForPathAndFileNameTail(ConflictStrategy strategy, String expected)
+            throws IOException {
+        Path earlier = Files.createDirectory(root.resolve("earlier"));
+        Path later = Files.createDirectory(root.resolve("later"));
+        String overlap = "vehicles/x/textures/surface@panel.dds";
+        write(earlier, overlap, "loose");
+        write(earlier, "vehicles/x/earlier.dds", "earlier only");
+        writeZip(later.resolve("bundle.zip"), Map.of(
+                "wrapper/VEHICLES/x/textures/surface@panel.dds", "zip",
+                "vehicles/x/later.dds", "later only"));
+        Files.setLastModifiedTime(earlier.resolve(overlap), FileTime.fromMillis(1_100_000_000_000L));
+
+        var scan = AssetScanner.INSTANCE.scan(List.of(earlier.toFile(), later.toFile()), "x",
+                new ConflictPolicy(strategy, false));
+        TextureResourceLocator locator = new TextureResourceLocator();
+        locator.registerScan(scan);
+        assertEquals(2, locator.getSourceCount());
+
+        TextureResource texture = locator.resolve("/vehicles/x/textures/surface@panel.png");
+        assertArrayEquals(expected.getBytes(StandardCharsets.UTF_8), locator.readBytes(texture));
+        assertEquals(texture, locator.resolve("@panel"));
+        assertNotNull(locator.resolve("vehicles/x/earlier.dds"));
+        assertNotNull(locator.resolve("vehicles/x/later.dds"));
+
+        locator.unregisterScan("x");
+        assertNull(locator.resolve(overlap));
+        assertNull(locator.resolve("@panel"));
     }
 
     @Test

@@ -75,7 +75,8 @@ final class AssetDiscovery {
                             archive(path.toFile(), source.rootIndex(), seen, consumer);
                         } else if (seen.add(AssetScanner.canonicalPath(path.toFile()))) {
                             String entry = base.relativize(path.toAbsolutePath().normalize()).toString().replace('\\', '/');
-                            consumer.accept(new ResolvedEntry(source, entry, logicalPath(entry), attrs.lastModifiedTime().toMillis()));
+                            consumer.accept(new ResolvedEntry(source, entry, AssetScanner.logicalPath(entry),
+                                    attrs.lastModifiedTime().toMillis()));
                         }
                     }
                     return FileVisitResult.CONTINUE;
@@ -104,18 +105,12 @@ final class AssetDiscovery {
             while (entries.hasMoreElements()) {
                 var entry = entries.nextElement();
                 if (!entry.isDirectory() && !entry.getName().contains("__MACOSX")) {
-                    consumer.accept(new ResolvedEntry(source, entry.getName(), logicalPath(entry.getName()), entry.getTime()));
+                    String name = entry.getName();
+                    consumer.accept(new ResolvedEntry(source, name, AssetScanner.logicalPath(name), entry.getTime()));
                 }
             }
         } catch (IOException e) {
             LOGGER.warn("Failed to scan asset archive {}", file, e);
         }
-    }
-
-    /** Strip optional mod wrappers from the conflict key, retaining real entry names for I/O. */
-    private static String logicalPath(String path) {
-        String normalized = path.replace('\\', '/').toLowerCase(Locale.ROOT);
-        int marker = normalized.lastIndexOf("/vehicles/");
-        return marker >= 0 ? normalized.substring(marker + 1) : normalized;
     }
 }
