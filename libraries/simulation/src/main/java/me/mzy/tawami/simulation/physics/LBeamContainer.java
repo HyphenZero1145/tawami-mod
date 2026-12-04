@@ -77,8 +77,7 @@ public class LBeamContainer extends BeamContainer {
                     precompTimer[i] = 0;
                     restCosTheta[i] = targetCosTheta[i];
                 } else {
-                    float progress = 1.0f - (precompTimer[i] / precompTimeTotal[i]);
-                    restCosTheta[i] = baseCosTheta[i] + (targetCosTheta[i] - baseCosTheta[i]) * progress;
+                    restCosTheta[i] = precompressionReference(i, baseCosTheta[i], targetCosTheta[i]);
                 }
             }
         }

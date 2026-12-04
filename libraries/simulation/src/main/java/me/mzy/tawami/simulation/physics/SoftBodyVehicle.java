@@ -60,7 +60,7 @@ public class SoftBodyVehicle {
 
     @FunctionalInterface
     interface DeformationObserver {
-        void triggered(BeamContainer beams, int beam, double length, float restLength, double strain);
+        void triggered(BeamContainer beams, int beam, double restLength, float referenceLength, double strain);
     }
 
     /** Optional read-only observer, configured while this vehicle's physics is idle. */
@@ -1111,10 +1111,7 @@ public class SoftBodyVehicle {
         }
     }
 
-    /**
-     * Latches a BeamNG deform group until the vehicle is reset. Rendering and
-     * effects deliberately do not consume this state yet.
-     */
+    /** Latches a deform group until the vehicle is reset. */
     public void triggerDeformGroup(String groupName) {
         if (groupName != null && !groupName.isEmpty()) {
             triggeredDeformGroups.add(groupName);
@@ -1146,7 +1143,7 @@ public class SoftBodyVehicle {
         return result;
     }
 
-    /** Evaluates only beams that declared a finite deformation trigger ratio. */
+    /** Evaluates permanent deformation only on beams with a finite damage ratio. */
     void updateDeformGroupTriggers() {
         updateDeformGroupTriggers(normalBeams);
         updateDeformGroupTriggers(supportBeams);
@@ -1160,26 +1157,49 @@ public class SoftBodyVehicle {
             int beam = container.deformTriggerIndex(trigger);
             if (container.broken[beam] || container.deformGroupTriggered[beam]) continue;
 
-            float restLength = container.effectiveRestLength(beam);
-            if (!(restLength > KINDA_SMALL_NUMBER) || !Float.isFinite(restLength)) continue;
-
             if (physicsEventTraceEnabled) internalForceProfile.increment(InternalForceProfile.Metric.DEFORM_CHECKS);
-            int n1 = container.node1[beam];
-            int n2 = container.node2[beam];
-            double dx = nodes.posX[n2] - nodes.posX[n1];
-            double dy = nodes.posY[n2] - nodes.posY[n1];
-            double dz = nodes.posZ[n2] - nodes.posZ[n1];
-            double currentLength = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            double strain = Math.abs(currentLength / restLength - 1.0);
-            if (strain <= container.deformationTriggerRatio[beam]) continue;
+            if (container == lBeams) {
+                float referenceCos = lBeams.precompressionReference(beam,
+                        lBeams.baseCosTheta[beam], lBeams.targetCosTheta[beam]);
+                float restCos = lBeams.restCosTheta[beam];
+                if (restCos == referenceCos) continue;
 
-            container.deformGroupTriggered[beam] = true;
-            if (deformationObserver != null) {
-                deformationObserver.triggered(container, beam, currentLength, restLength, strain);
+                // Compare chords with the same authored legs so elastic motion of
+                // those legs cannot amplify or create a permanent angle change.
+                double leg1 = authoredNodeDistance(lBeams.node1[beam], lBeams.node3[beam]);
+                double leg2 = authoredNodeDistance(lBeams.node2[beam], lBeams.node3[beam]);
+                double difference = leg1 - leg2;
+                double legProduct = 2.0 * leg1 * leg2;
+                double referenceLength = Math.sqrt(difference * difference + legProduct * (1.0 - referenceCos));
+                double restLength = Math.sqrt(difference * difference + legProduct * (1.0 - restCos));
+                triggerPermanentDeformation(container, beam, restLength, referenceLength);
+            } else {
+                float referenceLength = container.precompressionReference(beam,
+                        container.baseRestLength[beam], container.targetRestLength[beam]);
+                triggerPermanentDeformation(container, beam, container.restLength[beam], referenceLength);
             }
-            if (physicsEventTraceEnabled) internalForceProfile.increment(InternalForceProfile.Metric.DEFORM_TRIGGERS);
-            triggerDeformGroups(container.assignedDeformGroups[beam]);
         }
+    }
+
+    private double authoredNodeDistance(int first, int second) {
+        double dx = (double) nodes.baseX[first] - nodes.baseX[second];
+        double dy = (double) nodes.baseY[first] - nodes.baseY[second];
+        double dz = (double) nodes.baseZ[first] - nodes.baseZ[second];
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private void triggerPermanentDeformation(BeamContainer container, int beam, double restLength,
+                                             double referenceLength) {
+        if (!(referenceLength > KINDA_SMALL_NUMBER) || !Double.isFinite(referenceLength)) return;
+        double strain = Math.abs(restLength / referenceLength - 1.0);
+        if (!Double.isFinite(strain) || strain <= container.deformationTriggerRatio[beam]) return;
+
+        container.deformGroupTriggered[beam] = true;
+        if (deformationObserver != null) {
+            deformationObserver.triggered(container, beam, restLength, (float) referenceLength, strain);
+        }
+        if (physicsEventTraceEnabled) internalForceProfile.increment(InternalForceProfile.Metric.DEFORM_TRIGGERS);
+        triggerDeformGroups(container.assignedDeformGroups[beam]);
     }
 
     private void triggerDeformGroups(List<String> groups) {

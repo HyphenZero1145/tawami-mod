@@ -355,6 +355,12 @@ public class BeamContainer {
         return restLength[beamIndex] * actuationRatio[beamIndex];
     }
 
+    float precompressionReference(int beam, float start, float target) {
+        if (precompTimer[beam] <= 0.0f) return target;
+        float progress = 1.0f - precompTimer[beam] / precompTimeTotal[beam];
+        return start + (target - start) * progress;
+    }
+
     public void updatePrecompression(float mcDt) {
         for (int i = 0; i < count; i++) {
             if (precompTimer[i] > 0) {
@@ -363,8 +369,7 @@ public class BeamContainer {
                     precompTimer[i] = 0;
                     restLength[i] = targetRestLength[i];
                 } else {
-                    float progress = 1.0f - (precompTimer[i] / precompTimeTotal[i]);
-                    restLength[i] = baseRestLength[i] + (targetRestLength[i] - baseRestLength[i]) * progress;
+                    restLength[i] = precompressionReference(i, baseRestLength[i], targetRestLength[i]);
                 }
             }
         }

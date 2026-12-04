@@ -110,11 +110,6 @@ public final class VehicleInternalForceSolver {
         solveTirePressure();
         if (tracing) profile.endPhase(PRESSURE);
 
-        // Deform groups observe geometric strain before plastic relaxation can
-        // move the beam's neutral length toward the current shape.
-        v.updateDeformGroupTriggers();
-        if (tracing) profile.endPhase(DEFORM_TRIGGER);
-
         // ==========================================
         // ==========================================
         solveNormalBeams(plasticRelaxation);
@@ -143,6 +138,9 @@ public final class VehicleInternalForceSolver {
         } else {
             v.commitPendingBeamBreaks();
         }
+
+        v.updateDeformGroupTriggers();
+        if (tracing) profile.endPhase(DEFORM_TRIGGER);
 
         // ==========================================
         // ==========================================

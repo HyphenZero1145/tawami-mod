@@ -76,31 +76,81 @@ class JBeamDeformGroupTest {
     }
 
     @Test
-    void strainTriggersOnceAndResetClearsTheLatchedState() {
+    void onlyPermanentStrainAboveThresholdLatchesDamageUntilReset() {
         SoftBodyVehicle vehicle = vehicleWithTwoNodes();
         vehicle.physicsEventTraceEnabled = true;
         vehicle.addBeam(beam(List.of("windshield"), 0.10f, Float.MAX_VALUE));
 
-        vehicle.nodes.posX[1] = 1.09f;
+        vehicle.nodes.posX[1] = 1.20f;
         vehicle.updateDeformGroupTriggers();
         assertFalse(vehicle.isDeformGroupTriggered("windshield"),
-                "strain below the configured threshold must not trigger damage");
+                "elastic strain above the threshold must leave glass intact");
 
-        vehicle.nodes.posX[1] = 1.11f;
+        vehicle.normalBeams.restLength[0] = 1.09f;
+        vehicle.updateDeformGroupTriggers();
+        assertFalse(vehicle.isDeformGroupTriggered("windshield"),
+                "permanent strain below the threshold must leave glass intact");
+
+        vehicle.normalBeams.restLength[0] = 0.89f;
         vehicle.updateDeformGroupTriggers();
         assertTrue(vehicle.isDeformGroupTriggered("windshield"));
         assertTrue(vehicle.normalBeams.deformGroupTriggered[0]);
 
-        vehicle.nodes.posX[1] = 1.0f;
+        vehicle.normalBeams.restLength[0] = 1.0f;
         vehicle.updateDeformGroupTriggers();
         assertTrue(vehicle.isDeformGroupTriggered("windshield"), "damage must remain latched");
-        assertEquals(2L, vehicle.internalForceProfile.values[InternalForceProfile.Metric.DEFORM_CHECKS.ordinal()],
-                "a latched beam must no longer enter the geometric trigger calculation");
+        assertEquals(3L, vehicle.internalForceProfile.values[InternalForceProfile.Metric.DEFORM_CHECKS.ordinal()],
+                "a latched beam must no longer enter the damage calculation");
         assertEquals(1L, vehicle.internalForceProfile.values[InternalForceProfile.Metric.DEFORM_TRIGGERS.ordinal()]);
 
         vehicle.reset();
         assertFalse(vehicle.isDeformGroupTriggered("windshield"));
         assertFalse(vehicle.normalBeams.deformGroupTriggered[0]);
+    }
+
+    @Test
+    void solvingPlasticStretchPublishesDamageInTheSameSubstep() {
+        SoftBodyVehicle vehicle = vehicleWithTwoNodes();
+        vehicle.addBeam(beam(List.of("windshield"), 0.10f, Float.MAX_VALUE));
+        vehicle.normalBeams.deform[0] = 1.0f;
+        vehicle.nodes.posX[1] = 1.4f;
+
+        vehicle.solveInternalForces(0.0005f, 1.0f);
+
+        assertTrue(vehicle.normalBeams.restLength[0] > 1.10f);
+        assertFalse(vehicle.normalBeams.broken[0]);
+        assertTrue(vehicle.isDeformGroupTriggered("windshield"));
+    }
+
+    @Test
+    void prescribedPrecompressionAndActuationLeaveDamageGroupIntact() {
+        SoftBodyVehicle vehicle = vehicleWithTwoNodes();
+        vehicle.addBeam(beam(List.of("glass"), 0.10f, Float.MAX_VALUE,
+                BeamContainer.BEAM_NORMAL, null, 0.60f, 1.0f));
+        BeamContainer beams = vehicle.normalBeams;
+        beams.actuationRatio[0] = 1.5f;
+
+        beams.updatePrecompression(0.5f);
+        vehicle.updateDeformGroupTriggers();
+        assertFalse(vehicle.isDeformGroupTriggered("glass"));
+
+        beams.updatePrecompression(0.5f);
+        vehicle.updateDeformGroupTriggers();
+        assertFalse(vehicle.isDeformGroupTriggered("glass"));
+    }
+
+    @Test
+    void lBeamDamageFollowsPermanentAngleAtAuthoredLegLengths() {
+        SoftBodyVehicle vehicle = vehicleWithThreeNodes();
+        vehicle.addBeam(beam(List.of("glass"), 0.10f, Float.MAX_VALUE,
+                BeamContainer.BEAM_LBEAM, "c", 1.0f, 0.0f));
+        vehicle.nodes.posX[1] = 1.5f;
+        vehicle.updateDeformGroupTriggers();
+        assertFalse(vehicle.isDeformGroupTriggered("glass"));
+
+        vehicle.lBeams.restCosTheta[0] = 0.90f;
+        vehicle.updateDeformGroupTriggers();
+        assertTrue(vehicle.isDeformGroupTriggered("glass"));
     }
 
     @Test
@@ -134,12 +184,17 @@ class JBeamDeformGroupTest {
 
     private static PhysicsSpecs.BeamSpec beam(List<String> deformGroups,
                                                float triggerRatio, float strength) {
+        return beam(deformGroups, triggerRatio, strength, BeamContainer.BEAM_NORMAL, null, 1.0f, 0.0f);
+    }
+
+    private static PhysicsSpecs.BeamSpec beam(List<String> deformGroups, float triggerRatio, float strength,
+                                             int type, String thirdNode, float precompression, float precompressionTime) {
         return new PhysicsSpecs.BeamSpec(
-                BeamContainer.BEAM_NORMAL, "a", "b", null,
+                type, "a", "b", thirdNode,
                 deformGroups, triggerRatio,
                 List.of(), 0, false,
                 100.0f, 0.0f, -1.0f, Float.MAX_VALUE, strength,
-                1.0f, 0.0f, false, 0.0f,
+                precompression, 0.0f, false, precompressionTime,
                 1.0f, 1.0f, -1.0f, -1.0f, 1.0f,
                 100.0f, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f,
                 -1.0f, -1.0f, 100.0f, 0.0f, 0.0f,
