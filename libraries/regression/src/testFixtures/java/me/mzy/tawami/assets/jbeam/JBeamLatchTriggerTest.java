@@ -165,11 +165,23 @@ class JBeamLatchTriggerTest {
             assertEquals(CouplerContainer.RELEASED, vehicle.couplers.state[pair]);
             double initialGap = (vehicle.nodes.posX[flap] - vehicle.nodes.posX[body]) * sign;
             double largestGap = initialGap;
-            for (int step = 0; step < 1400; step++) {
+            for (int step = 0; step < 3000; step++) {
                 vehicle.solveInternalForces(0.0005f, 1.0f);
                 largestGap = Math.max(largestGap, (vehicle.nodes.posX[flap] - vehicle.nodes.posX[body]) * sign);
             }
-            assertTrue(largestGap - initialGap > 0.07, "Released door should move outward: " + largestGap);
+            double travel = largestGap - initialGap;
+            assertTrue(travel > 0.24 && travel < 0.55, "Opening assist should leave the door ajar: " + travel);
+            double settledTravel = (vehicle.nodes.posX[flap] - vehicle.nodes.posX[body]) * sign - initialGap;
+            assertTrue(settledTravel > 0.22, "Door should remain ajar after the assist ends: " + settledTravel);
+            assertEquals(CouplerContainer.OPEN, vehicle.couplers.state[pair], "Door should stay unlatched");
+
+            vehicle.queueLatchToggle(target.handle(), closest.outward());
+            world.prepareStep(0.0005);
+            assertEquals(CouplerContainer.LATCHING, vehicle.couplers.state[pair]);
+            for (int step = 0; step < 8000 && vehicle.couplers.state[pair] == CouplerContainer.LATCHING; step++) {
+                vehicle.solveInternalForces(0.0005f, 1.0f);
+            }
+            assertEquals(CouplerContainer.ATTACHED, vehicle.couplers.state[pair], "Manual close should recouple the door");
             vehicle.reset();
         }
         world.removeVehicle(vehicle);

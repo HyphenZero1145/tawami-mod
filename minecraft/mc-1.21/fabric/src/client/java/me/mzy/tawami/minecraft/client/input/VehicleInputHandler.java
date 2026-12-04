@@ -13,9 +13,12 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.input.Input;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.projectile.ProjectileUtil;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
 import org.joml.Vector3d;
 import org.lwjgl.glfw.GLFW;
 
@@ -275,19 +278,37 @@ public final class VehicleInputHandler {
     public static ClientVehicleManager.LatchTarget findAimedLatch(
             MinecraftClient client, float tickDelta, List<ClientVehicleManager.LatchTarget> targets) {
         if (client.player == null || client.player.isSpectator() || targets.isEmpty()) return null;
-        Entity camera = client.getCameraEntity();
-        if (camera == null) return null;
-        Vec3d start = camera.getCameraPosVec(tickDelta);
+        Entity viewer = client.getCameraEntity();
+        if (viewer == null) return null;
         double reach = client.player.getEntityInteractionRange();
-        HitResult blockHit = camera.raycast(reach, tickDelta, false);
+        Vec3d start;
+        Vec3d direction;
+        HitResult blockHit;
+        EntityHitResult entityHit;
+        var camera = client.gameRenderer.getCamera();
+        if (viewer == client.player && client.player.getVehicle() instanceof PhysicsVehicleEntity
+                && client.options.getPerspective().isFirstPerson() && camera.getFocusedEntity() == viewer) {
+            // The driving camera uses the rendered seat pose and its own vehicle yaw offset.
+            start = camera.getPos();
+            var forward = camera.getHorizontalPlane();
+            direction = new Vec3d(forward.x, forward.y, forward.z);
+            Vec3d end = start.add(direction.multiply(reach));
+            blockHit = viewer.getWorld().raycast(new RaycastContext(start, end,
+                    RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, viewer));
+            entityHit = ProjectileUtil.raycast(viewer, start, end, new Box(start, end).expand(1.0),
+                    entity -> entity.canHit() && !(entity instanceof PhysicsVehicleEntity), reach * reach);
+        } else {
+            start = viewer.getCameraPosVec(tickDelta);
+            direction = viewer.getRotationVec(tickDelta);
+            blockHit = viewer.raycast(reach, tickDelta, false);
+            entityHit = client.crosshairTarget instanceof EntityHitResult hit ? hit : null;
+        }
         if (blockHit.getType() == HitResult.Type.BLOCK) {
             reach = start.distanceTo(blockHit.getPos());
         }
-        if (client.crosshairTarget instanceof EntityHitResult hit
-                && !(hit.getEntity() instanceof PhysicsVehicleEntity)) {
-            reach = Math.min(reach, start.distanceTo(hit.getPos()));
+        if (entityHit != null && !(entityHit.getEntity() instanceof PhysicsVehicleEntity)) {
+            reach = Math.min(reach, start.distanceTo(entityHit.getPos()));
         }
-        Vec3d direction = camera.getRotationVec(tickDelta);
         Vector3d eye = new Vector3d(start.x, start.y, start.z);
         Vector3d ray = new Vector3d(direction.x, direction.y, direction.z);
         ClientVehicleManager.LatchTarget closest = null;

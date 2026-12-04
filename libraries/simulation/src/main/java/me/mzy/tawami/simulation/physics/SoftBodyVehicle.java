@@ -38,8 +38,12 @@ public class SoftBodyVehicle {
     public final CouplerContainer couplers = new CouplerContainer();
     private final ArrayDeque<LatchToggle> pendingLatchToggles = new ArrayDeque<>();
     private final Map<String, LatchOpening> latchOpenings = new HashMap<>();
-    private static final float LATCH_OPENING_FORCE = 100.0f;
-    private static final float LATCH_OPENING_TIME = 0.6f;
+    private static final float LATCH_OPENING_MAX_FORCE = 95.0f;
+    private static final float LATCH_OPENING_TIME = 1.25f;
+    private static final float LATCH_OPENING_TRAVEL = 0.42f;
+    private static final float LATCH_OPENING_MAX_SPEED = 0.60f;
+    private static final float LATCH_OPENING_POSITION_GAIN = 4.0f;
+    private static final float LATCH_OPENING_SPEED_GAIN = 250.0f;
     private List<LatchHandle> latchHandles = List.of();
     private List<LatchTrigger> latchTriggers = List.of();
     public final HydroContainer hydros = new HydroContainer();
@@ -348,13 +352,25 @@ public class SoftBodyVehicle {
     private static final class LatchOpening {
         final int flap;
         final int body;
-        final Vector3d force;
+        final Vector3d outward;
+        final double targetGap;
         float remaining = LATCH_OPENING_TIME;
 
-        LatchOpening(LatchHandle handle, Vector3dc outward) {
+        LatchOpening(LatchHandle handle, Vector3dc outward, NodeContainer nodes) {
             flap = handle.node();
             body = handle.pushFrom();
-            force = new Vector3d(outward).normalize(LATCH_OPENING_FORCE);
+            this.outward = new Vector3d(outward).normalize();
+            targetGap = gap(nodes) + LATCH_OPENING_TRAVEL;
+        }
+
+        double gap(NodeContainer nodes) {
+            return outward.dot(nodes.posX[flap] - nodes.posX[body],
+                    nodes.posY[flap] - nodes.posY[body], nodes.posZ[flap] - nodes.posZ[body]);
+        }
+
+        double speed(NodeContainer nodes) {
+            return outward.dot(nodes.velX[flap] - nodes.velX[body],
+                    nodes.velY[flap] - nodes.velY[body], nodes.velZ[flap] - nodes.velZ[body]);
         }
     }
 
@@ -392,7 +408,7 @@ public class SoftBodyVehicle {
             if (!couplers.toggleLatchGroup(group) || handle.pushFrom() < 0) continue;
             if (toggle.outward() != null) {
                 if (toggle.outward().isFinite() && toggle.outward().lengthSquared() > 0.0) {
-                    latchOpenings.put(group, new LatchOpening(handle, toggle.outward()));
+                    latchOpenings.put(group, new LatchOpening(handle, toggle.outward(), nodes));
                 }
             } else if (handle.openSpeed() > 0.0f) {
                 pushLatchOpen(handle);
@@ -410,10 +426,16 @@ public class SoftBodyVehicle {
                 iterator.remove();
                 continue;
             }
-            float scale = Math.min(1.0f, opening.remaining / dt);
-            float x = (float) opening.force.x * scale;
-            float y = (float) opening.force.y * scale;
-            float z = (float) opening.force.z * scale;
+            // Ease off as the latch moves outward. Brake excess speed during the assist,
+            // then leave the hinges free once the short assist expires.
+            double travelLeft = opening.targetGap - opening.gap(nodes);
+            double targetSpeed = Math.clamp(travelLeft * LATCH_OPENING_POSITION_GAIN, 0.0, LATCH_OPENING_MAX_SPEED);
+            double force = Math.clamp((targetSpeed - opening.speed(nodes)) * LATCH_OPENING_SPEED_GAIN,
+                    -LATCH_OPENING_MAX_FORCE, LATCH_OPENING_MAX_FORCE);
+            double scale = force * Math.min(1.0f, opening.remaining / dt);
+            float x = (float) (opening.outward.x * scale);
+            float y = (float) (opening.outward.y * scale);
+            float z = (float) (opening.outward.z * scale);
             nodes.forceX[opening.flap] += x;
             nodes.forceY[opening.flap] += y;
             nodes.forceZ[opening.flap] += z;
