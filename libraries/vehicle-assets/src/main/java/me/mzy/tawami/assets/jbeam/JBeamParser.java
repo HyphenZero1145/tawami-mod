@@ -614,8 +614,9 @@ public class JBeamParser {
                     row, columns, "autocouplinglockradius", 0.025, variables);
             double speed = advancedCellDouble(
                     row, columns, "autocouplingspeed", 0.3, variables);
-            double startRadius = advancedCellDouble(
-                    row, columns, "couplingstartradius", 0.0, variables);
+            // Some authored tables provide only the automatic capture range.
+            double captureRadius = advancedCellDouble(row, columns, "autocouplingradius", 0.0, variables);
+            double startRadius = advancedCellDouble(row, columns, "couplingstartradius", captureRadius, variables);
             String breakGroup = advancedCellString(row, columns, "breakgroup");
             registry.registerDirect(controllerName, node1, node2, startRadius,
                     speed, strength, lockRadius, breakGroup);

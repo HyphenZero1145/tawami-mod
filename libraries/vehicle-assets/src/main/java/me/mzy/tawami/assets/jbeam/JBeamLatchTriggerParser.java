@@ -24,16 +24,21 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Imports JBeam trigger tables and maps direct latch references to Tawami commands. */
+/** Imports JBeam trigger tables and recognizes supported declarative latch actions. */
 final class JBeamLatchTriggerParser {
-    private static final Pattern DIRECT_TOGGLE = Pattern.compile(
-            "controller\\.getControllerSafe\\(\\s*(['\"])([\\w.-]+)\\1\\s*\\)\\s*\\.toggleGroup\\(\\s*\\)\\s*;?");
+    private static final String CONTROLLER = "controller\\.getControllerSafe\\(\\s*(['\"])([\\w.-]+)\\1\\s*\\)\\s*\\.";
+    private static final Pattern DIRECT_TOGGLE = Pattern.compile(CONTROLLER + "toggleGroup\\(\\s*\\)\\s*;?");
+    private static final Pattern HOOD_CATCH = Pattern.compile(CONTROLLER
+            + "toggleGroupConditional\\(\\s*\\{\\s*\\{\\s*(['\"])([\\w.-]+)\\3\\s*,\\s*(['\"])attached\\5\\s*,\\s*"
+            + "(['\"])vehicle\\.advancedCouplerControl\\.releaseHoodFirstInterior\\6\\s*\\}\\s*\\}\\s*\\)\\s*;?");
+
+    private record Action(String group, String mustReleaseFirst) {}
 
     private JBeamLatchTriggerParser() {}
 
     static List<LatchTrigger> parse(List<JBeamAssembler.PartEntry> parts, SoftBodyVehicle vehicle,
                                     List<File> assetRoots, String namespace) {
-        Map<String, String> events = new HashMap<>();
+        Map<String, Action> events = new HashMap<>();
         Map<String, String> links = new HashMap<>();
         Map<String, String> modernLinks = new HashMap<>();
         for (var part : parts) {
@@ -60,7 +65,7 @@ final class JBeamLatchTriggerParser {
                 }
             }
         }
-        Map<String, String> actions = new HashMap<>();
+        Map<String, Action> actions = new HashMap<>();
         if (!modernLinks.isEmpty() && !assetRoots.isEmpty()) {
             readActionMaps(actions, assetRoots, "common", vehicle);
             if (!"common".equalsIgnoreCase(namespace)) {
@@ -91,7 +96,7 @@ final class JBeamLatchTriggerParser {
         return List.copyOf(triggers.values());
     }
 
-    private static void readActionMaps(Map<String, String> groups, List<File> roots, String namespace,
+    private static void readActionMaps(Map<String, Action> groups, List<File> roots, String namespace,
                                        SoftBodyVehicle vehicle) {
         for (var entry : AssetScanner.INSTANCE.scan(roots, namespace).entries()) {
             if (!entry.logicalPath().endsWith(".interaction.json")) continue;
@@ -114,30 +119,43 @@ final class JBeamLatchTriggerParser {
         }
     }
 
-    private static void bindAction(Map<String, String> groups, String action, String command,
+    private static void bindAction(Map<String, Action> groups, String action, String command,
                                    SoftBodyVehicle vehicle) {
         groups.remove(action);
         if (command == null) return;
-        var match = DIRECT_TOGGLE.matcher(command);
+        var match = DIRECT_TOGGLE.matcher(command.trim());
         if (match.matches() && vehicle.couplers.hasLatchGroup(match.group(2))) {
-            groups.put(action, match.group(2));
+            groups.put(action, new Action(match.group(2), null));
+            return;
+        }
+        match = HOOD_CATCH.matcher(command.trim());
+        if (match.matches() && vehicle.couplers.hasLatchGroup(match.group(2))
+                && vehicle.couplers.hasLatchGroup(match.group(4))) {
+            groups.put(action, new Action(match.group(2), match.group(4)));
         }
     }
 
     private static void addTriggers(Map<String, LatchTrigger> triggers, JBeamAssembler.PartEntry part,
-                                    String section, Map<String, String> links, Map<String, String> groups,
+                                    String section, Map<String, String> links, Map<String, Action> groups,
                                     SoftBodyVehicle vehicle, Vector3d center) {
         for (Row row : rows(part.json, section)) {
             String id = row.string("id");
-            String group = groups.get(links.get(id));
-            if (id == null || group == null) continue;
-            LatchTrigger trigger = trigger(row, part.variables, vehicle, group, center);
+            Action action = groups.get(links.get(id));
+            if (id == null || action == null) continue;
+            JsonElement size = row.cell("size");
+            if ("box".equals(row.string("type")) && size != null && size.isJsonObject()
+                    && vector(size, part.variables).equals(Vec3.ZERO)) {
+                // A later part can use a zero-volume row to disable the inherited trigger.
+                triggers.remove(id);
+                continue;
+            }
+            LatchTrigger trigger = trigger(id, row, part.variables, vehicle, action, center);
             if (trigger != null) triggers.put(id, trigger);
         }
     }
 
-    private static LatchTrigger trigger(Row row, Map<String, Double> variables, SoftBodyVehicle vehicle,
-                                        String group, Vector3d center) {
+    private static LatchTrigger trigger(String id, Row row, Map<String, Double> variables, SoftBodyVehicle vehicle,
+                                        Action action, Vector3d center) {
         NodeContainer nodes = vehicle.nodes;
         Integer ref = nodes.nameToIndex.get(row.string("idref:"));
         Integer x = nodes.nameToIndex.get(row.string("idx:"));
@@ -161,18 +179,26 @@ final class JBeamLatchTriggerParser {
             return null;
         }
 
-        Vec3 offset = vector(row.cell("basetranslation"), variables);
+        Vec3 baseOffset = vector(row.cell("basetranslation"), variables);
+        Vec3 translation = vector(row.cell("translation"), variables);
+        Vec3 offset = new Vec3(baseOffset.x() + translation.x(), baseOffset.y() + translation.y(),
+                baseOffset.z() + translation.z());
         Vec3 rotation = vector(row.cell("baserotation"), variables);
+        Vec3 legacyRotation = vector(row.cell("rotation"), variables);
         Vector3d origin = rest(nodes, ref);
-        Vector3d normal = rest(nodes, x).sub(origin).normalize()
-                .cross(rest(nodes, y).sub(origin).normalize());
+        Vector3d normal = rest(nodes, y).sub(origin).normalize()
+                .cross(rest(nodes, x).sub(origin).normalize());
         if (!(normal.lengthSquared() > 1e-10)) return null;
         double outward = normal.dot(origin.sub(center)) >= 0 ? 1 : -1;
+        String group = action.group();
         var endpoints = vehicle.couplers.latchEndpointsForPart(group, nodes.partId[ref], nodes);
         var handle = endpoints == null
                 ? new SoftBodyVehicle.LatchHandle(ref, 0, group, -1, 0)
                 : new SoftBodyVehicle.LatchHandle(endpoints.flap(), 0, group, endpoints.body(), 0);
-        return new LatchTrigger(handle, ref, x, y, sphere, size, offset, rotation, outward);
+        // The two-stage hood uses its authored catch geometry and gas struts.
+        boolean useAuthoredStop = action.mustReleaseFirst() == null && !"hoodLatchCoupler".equals(group);
+        return new LatchTrigger(id, handle, action.mustReleaseFirst(), useAuthoredStop,
+                ref, x, y, sphere, size, offset, rotation, legacyRotation, outward);
     }
 
     private static Vector3d rest(NodeContainer nodes, int i) {

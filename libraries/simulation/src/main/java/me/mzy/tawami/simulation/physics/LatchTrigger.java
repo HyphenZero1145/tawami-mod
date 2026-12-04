@@ -7,8 +7,10 @@ import org.joml.Vector3dc;
 
 /** A JBeam latch target attached to three moving nodes. */
 public record LatchTrigger(
-        SoftBodyVehicle.LatchHandle handle, int refNode, int xNode, int yNode,
+        String id, SoftBodyVehicle.LatchHandle handle, String mustReleaseFirst, boolean useAuthoredStop,
+        int refNode, int xNode, int yNode,
         boolean sphere, PhysicsSpecs.Vec3 size, PhysicsSpecs.Vec3 offset, PhysicsSpecs.Vec3 rotation,
+        PhysicsSpecs.Vec3 legacyRotation,
         double outwardSign
 ) {
     // Thin authored targets get a small aiming tolerance.
@@ -17,24 +19,30 @@ public record LatchTrigger(
     public Volume volume(Vector3dc ref, Vector3dc x, Vector3dc y) {
         Vector3d axisX = x.sub(ref, new Vector3d()).normalize();
         Vector3d authoredY = y.sub(ref, new Vector3d()).normalize();
-        Vector3d axisZ = axisX.cross(authoredY, new Vector3d());
-        if (!(axisZ.lengthSquared() > 1e-10)) return null;
-        axisZ.normalize();
-        Vector3d axisY = axisZ.cross(axisX, new Vector3d());
+        Vector3d normal = authoredY.cross(axisX, new Vector3d());
+        if (!(normal.lengthSquared() > 1e-10)) return null;
+        normal.normalize();
+        Vector3d inPlaneY = axisX.cross(normal, new Vector3d());
         Vector3d origin = new Vector3d(ref).fma(offset.x(), axisX)
-                .fma(offset.y(), authoredY).fma(offset.z(), axisZ);
-        Vector3d outward = axisZ.mul(outwardSign, new Vector3d());
+                .fma(offset.y(), authoredY).fma(offset.z(), normal);
+        Vector3d outward = normal.mul(outwardSign, new Vector3d());
         if (sphere) return Volume.sphere(origin, size.x() + PICK_MARGIN, outward);
 
-        Matrix3d axes = new Matrix3d().setColumn(0, axisX).setColumn(1, axisY).setColumn(2, axisZ)
-                .rotateX(Math.toRadians(-rotation.x()))
-                .rotateZ(Math.toRadians(-rotation.z()))
-                .rotateY(Math.toRadians(-rotation.y()));
+        // Offsets follow the node plane and its normal. Box dimensions and
+        // rotations instead use X, normal, and the orthogonal in-plane axis.
+        Matrix3d axes = new Matrix3d().setColumn(0, axisX).setColumn(1, normal).setColumn(2, inPlaneY);
+        rotate(rotate(axes, rotation), legacyRotation);
         Vector3d lower = new Vector3d(Math.min(0, size.x()), Math.min(0, size.y()), Math.min(0, size.z()))
                 .sub(PICK_MARGIN, PICK_MARGIN, PICK_MARGIN);
         Vector3d upper = new Vector3d(Math.max(0, size.x()), Math.max(0, size.y()), Math.max(0, size.z()))
                 .add(PICK_MARGIN, PICK_MARGIN, PICK_MARGIN);
         return new Volume(origin, axes, lower, upper, 0, outward);
+    }
+
+    private static Matrix3d rotate(Matrix3d axes, PhysicsSpecs.Vec3 rotation) {
+        return axes.rotateX(Math.toRadians(-rotation.x()))
+                .rotateZ(Math.toRadians(-rotation.z()))
+                .rotateY(Math.toRadians(-rotation.y()));
     }
 
     /** World-space geometry shared by picking and the debug wireframe. */

@@ -212,6 +212,10 @@ public class JBeamAssembler {
                     }
 
                     if (bestTarget != null) {
+                        // The named pair already takes precedence over legacy node tags.
+                        // Adding both would leave the tagged joint engaged after a toggle.
+                        int targetIdx = vehicle.nodes.nameToIndex.get(bestTarget.nodeName);
+                        if (vehicle.couplers.hasPair(sourceIdx, targetIdx)) continue;
                         double effectiveStrength = Math.min(source.strength, bestTarget.strength);
                         if (addSpawnCoupler(vehicle, source.nodeName, bestTarget.nodeName,
                                 source.startRadius, source.latchSpeed, effectiveStrength,

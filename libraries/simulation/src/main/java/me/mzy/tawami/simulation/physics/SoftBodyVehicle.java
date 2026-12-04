@@ -341,7 +341,7 @@ public class SoftBodyVehicle {
 
     public record LatchHandle(int node, double radius, String latchGroup, int pushFrom, float openSpeed) {}
 
-    private record LatchToggle(LatchHandle handle, boolean useAuthoredStop) {}
+    private record LatchToggle(LatchHandle handle, boolean useAuthoredStop, String mustReleaseFirst) {}
     private record ActiveLatchOpening(String group, LatchOpeningAssist assist) {}
 
     public List<LatchHandle> latchHandles() {
@@ -366,7 +366,12 @@ public class SoftBodyVehicle {
     }
 
     public void queueLatchToggle(LatchHandle handle, boolean useAuthoredStop) {
-        pendingLatchToggles.addLast(new LatchToggle(handle, useAuthoredStop));
+        pendingLatchToggles.addLast(new LatchToggle(handle, useAuthoredStop, null));
+    }
+
+    public void queueLatchToggle(LatchTrigger trigger) {
+        pendingLatchToggles.addLast(new LatchToggle(
+                trigger.handle(), trigger.useAuthoredStop(), trigger.mustReleaseFirst()));
     }
 
     void applyLatchToggles() {
@@ -374,6 +379,8 @@ public class SoftBodyVehicle {
         while ((toggle = pendingLatchToggles.pollFirst()) != null) {
             LatchHandle handle = toggle.handle();
             String group = handle.latchGroup();
+            if (toggle.mustReleaseFirst() != null && couplers.isLatchGroupEngaged(group)
+                    && couplers.isLatchGroupEngaged(toggle.mustReleaseFirst())) continue;
             latchOpenings.removeIf(opening -> opening.group().equals(group));
             if (!couplers.toggleLatchGroup(group, toggle.useAuthoredStop()) || handle.pushFrom() < 0) continue;
             if (toggle.useAuthoredStop()) {

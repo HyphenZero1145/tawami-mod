@@ -94,6 +94,22 @@ public final class CouplerContainer {
         return latchGroups.containsKey(group);
     }
 
+    public boolean hasPair(int first, int second) {
+        for (int i = 0; i < count; i++) {
+            if ((node1[i] == first && node2[i] == second) || (node1[i] == second && node2[i] == first)) return true;
+        }
+        return false;
+    }
+
+    boolean isLatchGroupEngaged(String group) {
+        List<Integer> indices = latchGroups.get(group);
+        if (indices == null) return false;
+        for (int index : indices) {
+            if (state[index] == ATTACHED || state[index] == LATCHING) return true;
+        }
+        return false;
+    }
+
     public record LatchEndpoints(int flap, int body) {}
 
     public LatchEndpoints latchEndpointsForPart(String group, int part, NodeContainer nodes) {
@@ -117,13 +133,7 @@ public final class CouplerContainer {
     boolean toggleLatchGroup(String group, boolean assistManualClose) {
         List<Integer> indices = latchGroups.get(group);
         if (indices == null) return false;
-        boolean engaged = false;
-        for (int index : indices) {
-            if (state[index] == ATTACHED || state[index] == LATCHING) {
-                engaged = true;
-                break;
-            }
-        }
+        boolean engaged = isLatchGroupEngaged(group);
         for (int index : indices) {
             if (state[index] == BROKEN) continue;
             if (!engaged) {
