@@ -240,6 +240,9 @@ public class PhysicsWorld {
         List<SoftBodyVehicle> activeVehicles = List.copyOf(vehicles);
         int subSteps = (int)Math.ceil(dt * invPhysicsDT);
 
+        if (subSteps > 0) {
+            for (SoftBodyVehicle vehicle : activeVehicles) vehicle.applyLatchToggles();
+        }
         voxelSnapshot.clear();
         host.capture(activeVehicles, voxelSnapshot, dt);
 

@@ -7,6 +7,7 @@ import me.mzy.tawami.simulation.physics.electrics.ElectricSnapshot;
 import me.mzy.tawami.simulation.physics.powertrain.PowertrainSystem;
 import me.mzy.tawami.simulation.util.Utility;
 
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +32,8 @@ public class SoftBodyVehicle {
     public final ElectricBus electrics = new ElectricBus();
     public final BeamContainer normalBeams = new BeamContainer();
     public final CouplerContainer couplers = new CouplerContainer();
+    private final ArrayDeque<LatchHandle> pendingLatchToggles = new ArrayDeque<>();
+    private List<LatchHandle> latchHandles = List.of();
     public final HydroContainer hydros = new HydroContainer();
     /** Support beams do not honour dampCutoffHz, matching the documented BeamNG beam types. */
     public final BeamContainer supportBeams = new BeamContainer(false);
@@ -319,11 +322,63 @@ public class SoftBodyVehicle {
 
     /** Adds a non-elastic, two-node coupler without changing the beam topology. */
     public boolean addCoupler(PhysicsSpecs.CouplerSpec spec) {
+        return addCoupler(spec, null);
+    }
+
+    public boolean addCoupler(PhysicsSpecs.CouplerSpec spec, String latchGroup) {
         Integer n1 = nodes.nameToIndex.get(spec.name1());
         Integer n2 = nodes.nameToIndex.get(spec.name2());
         if (n1 == null || n2 == null || n1.equals(n2)) return false;
-        couplers.add(spec, n1, n2);
+        couplers.add(spec, n1, n2, latchGroup);
         return true;
+    }
+
+    public record LatchHandle(int node, double radius, String latchGroup, int pushFrom, float openSpeed) {}
+
+    public List<LatchHandle> latchHandles() {
+        return latchHandles;
+    }
+
+    public void setLatchHandles(List<LatchHandle> handles) {
+        latchHandles = List.copyOf(handles);
+    }
+
+    /** Enqueue from the host thread. The next prepared step applies each toggle once. */
+    public void queueLatchToggle(LatchHandle handle) {
+        pendingLatchToggles.addLast(handle);
+    }
+
+    void applyLatchToggles() {
+        LatchHandle handle;
+        while ((handle = pendingLatchToggles.pollFirst()) != null) {
+            if (couplers.toggleLatchGroup(handle.latchGroup()) && handle.pushFrom() >= 0
+                    && handle.openSpeed() > 0.0f) {
+                pushLatchOpen(handle);
+            }
+        }
+    }
+
+    private void pushLatchOpen(LatchHandle handle) {
+        int door = handle.node();
+        int body = handle.pushFrom();
+        float doorMass = nodes.mass[door];
+        float bodyMass = nodes.mass[body];
+        if (!(doorMass > KINDA_SMALL_NUMBER) || !(bodyMass > KINDA_SMALL_NUMBER)) return;
+        float dx = nodes.posX[door] - nodes.posX[body];
+        float dy = nodes.posY[door] - nodes.posY[body];
+        float dz = nodes.posZ[door] - nodes.posZ[body];
+        float distance = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (!(distance > KINDA_SMALL_NUMBER) || !Float.isFinite(distance)) return;
+
+        float speed = Math.min(handle.openSpeed(), MAX_NODE_SPEED);
+        float doorSpeed = speed * (bodyMass / (bodyMass + doorMass));
+        float bodySpeed = speed * (doorMass / (bodyMass + doorMass));
+        nodes.velX[door] += (dx / distance) * doorSpeed;
+        nodes.velY[door] += (dy / distance) * doorSpeed;
+        nodes.velZ[door] += (dz / distance) * doorSpeed;
+        nodes.velX[body] -= (dx / distance) * bodySpeed;
+        nodes.velY[body] -= (dy / distance) * bodySpeed;
+        nodes.velZ[body] -= (dz / distance) * bodySpeed;
     }
 
     public void addHydro(PhysicsSpecs.HydroSpec spec) {
@@ -856,6 +911,7 @@ public class SoftBodyVehicle {
         nodes.reset();
         normalBeams.reset();
         couplers.reset();
+        pendingLatchToggles.clear();
         hydros.reset(normalBeams);
         supportBeams.reset();
         boundedBeams.reset();
@@ -884,6 +940,8 @@ public class SoftBodyVehicle {
         electrics.clear();
         normalBeams.clear();
         couplers.clear();
+        latchHandles = List.of();
+        pendingLatchToggles.clear();
         hydros.clear();
         supportBeams.clear();
         boundedBeams.clear();

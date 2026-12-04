@@ -50,13 +50,21 @@ class AdvancedCouplerParserTest {
     }
 
     @Test
-    void assemblerCreatesBreakGroupAwareSpawnConstraint() {
+    void assemblerCreatesBreakGroupAwareSpawnConstraintAndResolvesHandles() {
         JsonObject root = part("""
                 {
                   "nodes": [
                     ["id", "posX", "posY", "posZ"],
                     ["bodyLatch", 0, 0, 0],
                     ["doorLatch", 0.1, 0, 0]
+                  ],
+                  "tawamiLatchHandles": [
+                    {"node":"doorLatch", "group":"door_FR_coupler", "radius":0.12,
+                     "pushFrom":"bodyLatch", "openSpeed":1.0},
+                    {"node":"doorLatch", "group":"doorFR_latch"},
+                    {"node":"missing", "group":"door_FR_coupler"},
+                    {"node":"doorLatch", "group":"$=nil"},
+                    {"node":"doorLatch", "group":"door_FR_coupler", "radius":-1}
                   ],
                   "controller": [
                     ["fileName"],
@@ -81,6 +89,13 @@ class AdvancedCouplerParserTest {
         assertEquals(55000.0f, vehicle.couplers.strength[0], 1e-3f);
         assertEquals(0.005f, vehicle.couplers.lockRadius[0], 1e-6f);
         assertEquals(CouplerContainer.LATCHING, vehicle.couplers.state[0]);
+        assertEquals(1, vehicle.latchHandles().size());
+        var handle = vehicle.latchHandles().getFirst();
+        assertEquals(vehicle.nodes.nameToIndex.get("doorLatch").intValue(), handle.node());
+        assertEquals(vehicle.nodes.nameToIndex.get("bodyLatch").intValue(), handle.pushFrom());
+        assertEquals("door_FR_coupler", handle.latchGroup());
+        assertEquals(0.12, handle.radius(), 1e-6);
+        assertEquals(1.0f, handle.openSpeed());
 
         vehicle.triggerBreakGroup("doorFR_latch");
         assertEquals(CouplerContainer.BROKEN, vehicle.couplers.state[0]);

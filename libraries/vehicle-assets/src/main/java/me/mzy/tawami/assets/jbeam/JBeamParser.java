@@ -536,9 +536,7 @@ public class JBeamParser {
     }
 
     /**
-     * Collects spawn-time pairs from BeamNG's modern advancedCouplerControl.
-     * Runtime toggle forces and sounds are intentionally outside this first
-     * compatibility step.
+     * Collects node pairs and group names declared by advancedCouplerControl.
      */
     static void parseAdvancedCouplers(JsonObject part, Map<String, Double> variables,
                                       CouplerRegistry registry) {
@@ -564,6 +562,30 @@ public class JBeamParser {
             if (couplerNodes == null || !couplerNodes.isJsonArray()) continue;
             parseAdvancedCouplerRows(
                     controllerName, couplerNodes.getAsJsonArray(), variables, registry);
+        }
+    }
+
+    static void parseLatchHandles(JBeamAssembler.PartEntry entry, SoftBodyVehicle vehicle,
+                                  List<SoftBodyVehicle.LatchHandle> handles) {
+        JsonElement definitions = entry.json.get("tawamiLatchHandles");
+        if (definitions == null || !definitions.isJsonArray()) return;
+        for (JsonElement definition : definitions.getAsJsonArray()) {
+            if (!definition.isJsonObject()) continue;
+            JsonObject handle = definition.getAsJsonObject();
+            String node = getStringEvalSafe(handle, "node", "", entry.variables);
+            String group = getStringEvalSafe(handle, "group", null, entry.variables);
+            if (group == null) continue;
+            group = group.trim();
+            float radius = getFloatSafe(handle, "radius", 0.1f, entry.variables);
+            Integer index = vehicle.nodes.nameToIndex.get(node);
+            if (index != null && vehicle.couplers.hasLatchGroup(group)
+                    && Float.isFinite(radius) && radius > 0.0f) {
+                String pushFrom = getStringEvalSafe(handle, "pushFrom", null, entry.variables);
+                Integer bodyNode = vehicle.nodes.nameToIndex.get(pushFrom);
+                float openSpeed = getFloatSafe(handle, "openSpeed", 0.0f, entry.variables);
+                handles.add(new SoftBodyVehicle.LatchHandle(index, radius, group,
+                        bodyNode == null ? -1 : bodyNode, Float.isFinite(openSpeed) ? openSpeed : 0.0f));
+            }
         }
     }
 

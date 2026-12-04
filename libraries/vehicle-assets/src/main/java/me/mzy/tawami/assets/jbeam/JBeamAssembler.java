@@ -184,7 +184,7 @@ public class JBeamAssembler {
             for (CouplerRegistry.DirectCouplerDef direct : couplerRegistry.directDefinitions) {
                 if (addSpawnCoupler(vehicle, direct.node1, direct.node2,
                         direct.startRadius, direct.latchSpeed, direct.strength,
-                        direct.lockRadius, direct.breakGroup)) {
+                        direct.lockRadius, direct.breakGroup, direct.controllerName)) {
                     attachedCount++;
                 }
             }
@@ -215,13 +215,18 @@ public class JBeamAssembler {
                         double effectiveStrength = Math.min(source.strength, bestTarget.strength);
                         if (addSpawnCoupler(vehicle, source.nodeName, bestTarget.nodeName,
                                 source.startRadius, source.latchSpeed, effectiveStrength,
-                                source.lockRadius, null)) {
+                                source.lockRadius, null, source.weld ? null : source.couplerTag)) {
                             attachedCount++;
                         }
                     }
                 }
             }
             System.out.println("✅ Pass 4 Complete: " + attachedCount + " Couplers attached.");
+            List<SoftBodyVehicle.LatchHandle> latchHandles = new ArrayList<>();
+            for (PartEntry entry : activeParts) {
+                JBeamParser.parseLatchHandles(entry, vehicle, latchHandles);
+            }
+            vehicle.setLatchHandles(latchHandles);
 
             vehicle.finalizePhysicsSetup();
 
@@ -309,7 +314,7 @@ public class JBeamAssembler {
 
     private static boolean addSpawnCoupler(SoftBodyVehicle vehicle, String node1, String node2,
                                            double startRadius, double latchSpeed, double strength,
-                                           double lockRadius, String breakGroup) {
+                                           double lockRadius, String breakGroup, String latchGroup) {
         Integer node1Idx = vehicle.nodes.nameToIndex.get(node1);
         Integer node2Idx = vehicle.nodes.nameToIndex.get(node2);
         if (node1Idx == null || node2Idx == null) return false;
@@ -326,7 +331,7 @@ public class JBeamAssembler {
                 (float) startRadius,
                 (float) lockRadius,
                 (float) latchSpeed,
-                breakGroup));
+                breakGroup), latchGroup);
     }
 
     private void collectPartsRecursive(String partName, JsonObject part, Map<String, String> userConfig, Map<String, JsonObject> registry, List<PartEntry> activeParts, SlotTransform currentTransform, Map<String, Double> globalVariables, Map<String, Double> configuredVariables) {

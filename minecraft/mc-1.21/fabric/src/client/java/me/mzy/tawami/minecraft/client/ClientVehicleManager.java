@@ -570,6 +570,56 @@ public final class ClientVehicleManager {
         return managed != null && managed.active ? managed.softBody : null;
     }
 
+    public static boolean tryToggleLatch(Entity player, Vec3d start, Vec3d direction,
+                                         double reach, float tickDelta) {
+        SoftBodyVehicle target = null;
+        SoftBodyVehicle.LatchHandle closest = null;
+        float[] position = new float[3];
+        for (ManagedVehicle managed : TRACKED_VEHICLES.values()) {
+            PhysicsVehicleEntity entity = managed.entity;
+            if (!managed.active || entity == null || entity.isRemoved()
+                    || entity.getWorld() != player.getWorld()
+                    || (entity.hasPassengers() && !entity.hasPassenger(player))) continue;
+            SoftBodyVehicle vehicle = managed.softBody;
+            if (vehicle.latchHandles().isEmpty()) continue;
+            Vec3d origin = getRenderedEntityOrigin(entity, tickDelta);
+            NodeContainer nodes = vehicle.nodes;
+            for (SoftBodyVehicle.LatchHandle handle : vehicle.latchHandles()) {
+                int node = handle.node();
+                Vec3d center;
+                if (vehicle.renderTimeline.sampleNodeAtTickDeltaRelativeTo(
+                        tickDelta, node, origin.x, origin.y, origin.z, position)) {
+                    center = origin.add(position[0], position[1], position[2]);
+                } else {
+                    center = entity.getPos().add(
+                            interpolate(nodes.renderSnapPrevX[node], nodes.renderSnapCurrX[node], tickDelta),
+                            interpolate(nodes.renderSnapPrevY[node], nodes.renderSnapCurrY[node], tickDelta),
+                            interpolate(nodes.renderSnapPrevZ[node], nodes.renderSnapCurrZ[node], tickDelta));
+                }
+                double distance = raySphereDistance(start, direction, center, handle.radius());
+                if (distance < reach) {
+                    reach = distance;
+                    target = vehicle;
+                    closest = handle;
+                }
+            }
+        }
+        if (target == null) return false;
+        target.queueLatchToggle(closest);
+        return true;
+    }
+
+    /** Entry distance along a unit ray, or positive infinity for a miss. */
+    static double raySphereDistance(Vec3d start, Vec3d direction, Vec3d center, double radius) {
+        Vec3d offset = center.subtract(start);
+        double alongRay = offset.dotProduct(direction);
+        double radiusSquared = radius * radius;
+        double discriminant = radiusSquared - (offset.lengthSquared() - alongRay * alongRay);
+        if (!(discriminant >= 0.0)) return Double.POSITIVE_INFINITY;
+        double halfChord = Math.sqrt(discriminant);
+        return alongRay + halfChord < 0.0 ? Double.POSITIVE_INFINITY : Math.max(0.0, alongRay - halfChord);
+    }
+
     public static void initRenderHooks() {
         // Iris renders its shadow map when vanilla enters renderSky(), before
         // Fabric's BEFORE_ENTITIES event. Prepare skinning at START so shadow

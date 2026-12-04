@@ -21,6 +21,8 @@ public final class CouplerContainer {
     public static final byte LATCHING = 0;
     public static final byte ATTACHED = 1;
     public static final byte BROKEN = 2;
+    public static final byte RELEASED = 3;
+    public static final byte OPEN = 4;
 
     private static final int INITIAL_CAPACITY = 16;
 
@@ -35,6 +37,7 @@ public final class CouplerContainer {
     public byte[] state = new byte[INITIAL_CAPACITY];
 
     private final Map<String, List<Integer>> breakGroupToCouplers = new HashMap<>();
+    private final Map<String, List<Integer>> latchGroups = new HashMap<>();
     private boolean[] attachedNodeMask = new boolean[0];
 
     /** Derived scratch, refreshed after internal integration before each soft-contact solve. */
@@ -52,6 +55,10 @@ public final class CouplerContainer {
     }
 
     public int add(PhysicsSpecs.CouplerSpec spec, int node1Index, int node2Index) {
+        return add(spec, node1Index, node2Index, null);
+    }
+
+    int add(PhysicsSpecs.CouplerSpec spec, int node1Index, int node2Index, String latchGroup) {
         ensureCapacity();
         int required = Math.max(node1Index, node2Index) + 1;
         if (required > attachedNodeMask.length) {
@@ -71,7 +78,37 @@ public final class CouplerContainer {
             breakGroupToCouplers.computeIfAbsent(breakGroup[index], ignored -> new ArrayList<>())
                     .add(index);
         }
+        String group = normalizeGroup(latchGroup);
+        if (group != null) {
+            latchGroups.computeIfAbsent(group, ignored -> new ArrayList<>()).add(index);
+        }
         return index;
+    }
+
+    public boolean hasLatchGroup(String group) {
+        return latchGroups.containsKey(group);
+    }
+
+    boolean toggleLatchGroup(String group) {
+        List<Integer> indices = latchGroups.get(group);
+        if (indices == null) return false;
+        boolean engaged = false;
+        for (int index : indices) {
+            if (state[index] == ATTACHED || state[index] == LATCHING) {
+                engaged = true;
+                break;
+            }
+        }
+        for (int index : indices) {
+            if (state[index] == BROKEN) continue;
+            if (!engaged) {
+                // Manual close starts a velocity-limited pull from the current separation.
+                state[index] = LATCHING;
+            } else if (state[index] == ATTACHED || state[index] == LATCHING) {
+                state[index] = RELEASED;
+            }
+        }
+        return engaged;
     }
 
     /** Solves each pair once after ordinary forces have updated node velocities. */
@@ -92,6 +129,16 @@ public final class CouplerContainer {
             float dy = nodes.posY[n2] - nodes.posY[n1];
             float dz = nodes.posZ[n2] - nodes.posZ[n1];
             float distanceSq = dx * dx + dy * dy + dz * dz;
+            if (state[i] == RELEASED || state[i] == OPEN) {
+                float radius = Math.max(captureRadius[i], lockRadius[i]);
+                float radiusSq = radius * radius;
+                if (state[i] == RELEASED) {
+                    if (distanceSq > radiusSq) state[i] = OPEN;
+                    continue;
+                }
+                if (!(distanceSq <= radiusSq)) continue;
+                state[i] = LATCHING;
+            }
             float distance = (float) Math.sqrt(Math.max(0.0f, distanceSq));
             float nx = 0.0f, ny = 0.0f, nz = 0.0f;
             if (distance > PhysicsWorld.KINDA_SMALL_NUMBER) {
@@ -166,6 +213,7 @@ public final class CouplerContainer {
         count = 0;
         Arrays.fill(attachedNodeMask, false);
         breakGroupToCouplers.clear();
+        latchGroups.clear();
     }
 
     private void ensureCapacity() {

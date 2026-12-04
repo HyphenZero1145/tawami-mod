@@ -206,6 +206,38 @@ Every one of these is rebindable from the `input` section of
 `config/tawami.json`, which also controls how the continuous pedals ramp —
 see **Configuration** above.
 
+### Door and hood handles
+
+Vehicle authors can add a `tawamiLatchHandles` section to an installed JBeam
+part. Each entry defines a spherical Use target centred on a moving physics node.
+The group is the `advancedCouplerControl` controller name or a non-welded
+legacy `couplerTag`. A front-right door could use the following entry.
+
+```json
+"tawamiLatchHandles": [
+  {
+    "node": "door_handle_node",
+    "group": "door_FR_coupler",
+    "radius": 0.12,
+    "pushFrom": "door_inner_body_node",
+    "openSpeed": 1.2
+  }
+]
+```
+
+Use the door's node for `node` and a chassis node inboard of it for the optional
+`pushFrom`. Radius defaults to 0.1 m. The optional `openSpeed` sets the
+relative speed in m/s added away from the chassis node on release. The door
+still needs a working physical hinge.
+
+Aim at the handle and right-click to release the latch. After the lock nodes
+leave their capture range, bringing the door back into range can latch it
+automatically. Use the handle again while released to start pulling the door
+closed from its current position. Right-clicking the vehicle body outside a
+handle still requests a seat. Handle actions use the local vehicle simulation.
+Vehicles with [BeamNG trigger definitions](https://documentation.beamng.com/modding/vehicle/sections/triggers/triggers2/)
+still need an explicit Tawami handle entry for this interaction.
+
 ---
 
 ### Remove spawned vehicles

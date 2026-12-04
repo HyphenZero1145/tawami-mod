@@ -14,6 +14,8 @@ import net.minecraft.client.input.Input;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Vec3d;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -258,6 +260,25 @@ public final class VehicleInputHandler {
         }
         requestEnterTargetedVehicle(client);
         return true;
+    }
+
+    public static boolean tryVehicleLatchFromUse(MinecraftClient client) {
+        if (client.player == null || client.player.isSpectator() || client.currentScreen != null) return false;
+        Entity camera = client.getCameraEntity();
+        if (camera == null) return false;
+        float tickDelta = client.getRenderTickCounter().getTickDelta(true);
+        Vec3d start = camera.getCameraPosVec(tickDelta);
+        double reach = client.player.getEntityInteractionRange();
+        HitResult blockHit = camera.raycast(reach, tickDelta, false);
+        if (blockHit.getType() == HitResult.Type.BLOCK) {
+            reach = start.distanceTo(blockHit.getPos());
+        }
+        if (client.crosshairTarget instanceof EntityHitResult hit
+                && !(hit.getEntity() instanceof PhysicsVehicleEntity)) {
+            reach = Math.min(reach, start.distanceTo(hit.getPos()));
+        }
+        return ClientVehicleManager.tryToggleLatch(client.player, start, camera.getRotationVec(tickDelta),
+                reach, tickDelta);
     }
 
     static float steeringValue(boolean leftPressed, boolean rightPressed) {

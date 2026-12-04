@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CouplerContainerTest {
@@ -48,6 +49,82 @@ class CouplerContainerTest {
 
         assertEquals(CouplerContainer.LATCHING, couplers.state[0]);
         assertEquals(-0.2f, nodes.velX[1] - nodes.velX[0], 1e-6f);
+    }
+
+    @Test
+    void releasedLatchMustLeaveCaptureRangeBeforeAutomaticallyRecoupling() {
+        NodeContainer nodes = twoNodes(0.001f);
+        CouplerContainer couplers = new CouplerContainer();
+        couplers.add(new PhysicsSpecs.CouplerSpec(
+                "a", "b", 10_000.0f, 0.04f, 0.005f, 0.2f, "damage"), 0, 1, "door");
+        couplers.solveVelocityConstraints(nodes, 0.0005f);
+        assertTrue(couplers.toggleLatchGroup("door"));
+
+        couplers.solveVelocityConstraints(nodes, 0.0005f);
+        couplers.prepareSelfCollisionMask();
+        assertEquals(CouplerContainer.RELEASED, couplers.state[0]);
+        assertFalse(couplers.suppressesSelfCollision(0));
+        assertEquals(0.0f, nodes.velX[0], 0.0f);
+
+        nodes.posX[1] = 0.1f;
+        couplers.solveVelocityConstraints(nodes, 0.0005f);
+        assertEquals(CouplerContainer.OPEN, couplers.state[0]);
+        nodes.posX[1] = 0.004f;
+        couplers.solveVelocityConstraints(nodes, 0.0005f);
+        couplers.prepareSelfCollisionMask();
+        assertEquals(CouplerContainer.ATTACHED, couplers.state[0]);
+        assertTrue(couplers.suppressesSelfCollision(0));
+    }
+
+    @Test
+    void queuedUseReleasesAtStepBoundaryAndCanCloseFromOutsideCaptureRange() {
+        SoftBodyVehicle vehicle = new SoftBodyVehicle(null);
+        vehicle.addNode(node("bodyLatch", 0.0f));
+        vehicle.addNode(node("doorLatch", 0.001f));
+        vehicle.addNode(node("bodyPush", -0.5f));
+        vehicle.addNode(node("fixedA", -1.0f));
+        vehicle.addNode(node("fixedB", -1.0f));
+        assertTrue(vehicle.addCoupler(new PhysicsSpecs.CouplerSpec(
+                "bodyLatch", "doorLatch", 10_000.0f, 0.04f, 0.005f, 0.2f, "damage"), "door"));
+        assertTrue(vehicle.addCoupler(new PhysicsSpecs.CouplerSpec(
+                "fixedA", "fixedB", 10_000.0f, 0.04f, 0.005f, 0.2f, null)));
+        SoftBodyVehicle.LatchHandle handle = new SoftBodyVehicle.LatchHandle(1, 0.1, "door", 2, 1.0f);
+        PhysicsWorld world = new PhysicsWorld();
+        world.addVehicle(vehicle);
+        vehicle.couplers.solveVelocityConstraints(vehicle.nodes, 0.0005f);
+
+        vehicle.queueLatchToggle(handle);
+        assertEquals(CouplerContainer.ATTACHED, vehicle.couplers.state[0]);
+        world.prepareStep(0.0005);
+        assertEquals(CouplerContainer.RELEASED, vehicle.couplers.state[0]);
+        assertEquals(CouplerContainer.ATTACHED, vehicle.couplers.state[1]);
+        assertEquals(0.5f, vehicle.nodes.velX[1], 1e-6f);
+        assertEquals(-0.5f, vehicle.nodes.velX[2], 1e-6f);
+
+        vehicle.nodes.posX[1] = 0.5f;
+        vehicle.nodes.velX[1] = 0.0f;
+        vehicle.nodes.velX[2] = 0.0f;
+        vehicle.couplers.solveVelocityConstraints(vehicle.nodes, 0.0005f);
+        assertEquals(CouplerContainer.OPEN, vehicle.couplers.state[0]);
+        vehicle.queueLatchToggle(handle);
+        world.prepareStep(0.0005);
+        vehicle.couplers.solveVelocityConstraints(vehicle.nodes, 0.0005f);
+        assertEquals(CouplerContainer.LATCHING, vehicle.couplers.state[0]);
+        assertEquals(0.5f, vehicle.nodes.posX[1], 0.0f);
+        assertEquals(-0.2f, vehicle.nodes.velX[1] - vehicle.nodes.velX[0], 1e-6f);
+        for (int step = 0; step < 5_200; step++) {
+            vehicle.solveInternalForces(0.0005f, 1.0f);
+        }
+        assertEquals(CouplerContainer.ATTACHED, vehicle.couplers.state[0]);
+
+        vehicle.triggerBreakGroup("damage");
+        vehicle.queueLatchToggle(handle);
+        world.prepareStep(0.0005);
+        assertEquals(CouplerContainer.BROKEN, vehicle.couplers.state[0]);
+        vehicle.queueLatchToggle(handle);
+        vehicle.reset();
+        world.prepareStep(0.0005);
+        assertEquals(CouplerContainer.LATCHING, vehicle.couplers.state[0]);
     }
 
     @Test
