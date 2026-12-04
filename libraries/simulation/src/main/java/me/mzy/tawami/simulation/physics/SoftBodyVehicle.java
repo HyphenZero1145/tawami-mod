@@ -11,7 +11,9 @@ import org.joml.Vector3dc;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -35,6 +37,9 @@ public class SoftBodyVehicle {
     public final BeamContainer normalBeams = new BeamContainer();
     public final CouplerContainer couplers = new CouplerContainer();
     private final ArrayDeque<LatchToggle> pendingLatchToggles = new ArrayDeque<>();
+    private final Map<String, LatchOpening> latchOpenings = new HashMap<>();
+    private static final float LATCH_OPENING_FORCE = 100.0f;
+    private static final float LATCH_OPENING_TIME = 0.6f;
     private List<LatchHandle> latchHandles = List.of();
     private List<LatchTrigger> latchTriggers = List.of();
     public final HydroContainer hydros = new HydroContainer();
@@ -340,6 +345,19 @@ public class SoftBodyVehicle {
 
     private record LatchToggle(LatchHandle handle, Vector3dc outward) {}
 
+    private static final class LatchOpening {
+        final int flap;
+        final int body;
+        final Vector3d force;
+        float remaining = LATCH_OPENING_TIME;
+
+        LatchOpening(LatchHandle handle, Vector3dc outward) {
+            flap = handle.node();
+            body = handle.pushFrom();
+            force = new Vector3d(outward).normalize(LATCH_OPENING_FORCE);
+        }
+    }
+
     public List<LatchHandle> latchHandles() {
         return latchHandles;
     }
@@ -369,23 +387,52 @@ public class SoftBodyVehicle {
         LatchToggle toggle;
         while ((toggle = pendingLatchToggles.pollFirst()) != null) {
             LatchHandle handle = toggle.handle();
-            if (couplers.toggleLatchGroup(handle.latchGroup()) && handle.pushFrom() >= 0
-                    && handle.openSpeed() > 0.0f) {
-                pushLatchOpen(handle, toggle.outward());
+            String group = handle.latchGroup();
+            latchOpenings.remove(group);
+            if (!couplers.toggleLatchGroup(group) || handle.pushFrom() < 0) continue;
+            if (toggle.outward() != null) {
+                if (toggle.outward().isFinite() && toggle.outward().lengthSquared() > 0.0) {
+                    latchOpenings.put(group, new LatchOpening(handle, toggle.outward()));
+                }
+            } else if (handle.openSpeed() > 0.0f) {
+                pushLatchOpen(handle);
             }
         }
     }
 
-    private void pushLatchOpen(LatchHandle handle, Vector3dc outward) {
+    void applyLatchOpeningForces(float dt) {
+        if (latchOpenings.isEmpty()) return;
+        var iterator = latchOpenings.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            LatchOpening opening = entry.getValue();
+            if (!couplers.canPushLatchOpen(entry.getKey())) {
+                iterator.remove();
+                continue;
+            }
+            float scale = Math.min(1.0f, opening.remaining / dt);
+            float x = (float) opening.force.x * scale;
+            float y = (float) opening.force.y * scale;
+            float z = (float) opening.force.z * scale;
+            nodes.forceX[opening.flap] += x;
+            nodes.forceY[opening.flap] += y;
+            nodes.forceZ[opening.flap] += z;
+            nodes.forceX[opening.body] -= x;
+            nodes.forceY[opening.body] -= y;
+            nodes.forceZ[opening.body] -= z;
+            opening.remaining -= dt;
+            if (opening.remaining <= 0.0f) iterator.remove();
+        }
+    }
+
+    private void pushLatchOpen(LatchHandle handle) {
         int door = handle.node();
         int body = handle.pushFrom();
         float doorMass = nodes.mass[door];
         float bodyMass = nodes.mass[body];
         if (!(doorMass > KINDA_SMALL_NUMBER) || !(bodyMass > KINDA_SMALL_NUMBER)) return;
-        Vector3d normal = outward == null
-                ? new Vector3d(nodes.posX[door] - nodes.posX[body],
-                        nodes.posY[door] - nodes.posY[body], nodes.posZ[door] - nodes.posZ[body])
-                : new Vector3d(outward);
+        Vector3d normal = new Vector3d(nodes.posX[door] - nodes.posX[body],
+                nodes.posY[door] - nodes.posY[body], nodes.posZ[door] - nodes.posZ[body]);
         if (!(normal.lengthSquared() > KINDA_SMALL_NUMBER * KINDA_SMALL_NUMBER)
                 || !normal.isFinite()) return;
         normal.normalize();
@@ -932,6 +979,7 @@ public class SoftBodyVehicle {
         normalBeams.reset();
         couplers.reset();
         pendingLatchToggles.clear();
+        latchOpenings.clear();
         hydros.reset(normalBeams);
         supportBeams.reset();
         boundedBeams.reset();
@@ -963,6 +1011,7 @@ public class SoftBodyVehicle {
         latchHandles = List.of();
         latchTriggers = List.of();
         pendingLatchToggles.clear();
+        latchOpenings.clear();
         hydros.clear();
         supportBeams.clear();
         boundedBeams.clear();

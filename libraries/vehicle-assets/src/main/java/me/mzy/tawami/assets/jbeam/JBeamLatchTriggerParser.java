@@ -3,12 +3,19 @@ package me.mzy.tawami.assets.jbeam;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import me.mzy.tawami.assets.material.RelaxedJson;
+import me.mzy.tawami.assets.vehicle.AssetScanner;
 import me.mzy.tawami.simulation.physics.LatchTrigger;
 import me.mzy.tawami.simulation.physics.NodeContainer;
 import me.mzy.tawami.simulation.physics.PhysicsSpecs.Vec3;
 import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
 import org.joml.Vector3d;
+import org.slf4j.LoggerFactory;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -17,17 +24,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/** Imports the public legacy trigger tables and maps only direct latch toggles to Tawami. */
+/** Imports JBeam trigger tables and maps direct latch references to Tawami commands. */
 final class JBeamLatchTriggerParser {
     private static final Pattern DIRECT_TOGGLE = Pattern.compile(
             "controller\\.getControllerSafe\\(\\s*(['\"])([\\w.-]+)\\1\\s*\\)\\s*\\.toggleGroup\\(\\s*\\)\\s*;?");
-    private static final float OPEN_SPEED = 3.0f;
 
     private JBeamLatchTriggerParser() {}
 
-    static List<LatchTrigger> parse(List<JBeamAssembler.PartEntry> parts, SoftBodyVehicle vehicle) {
+    static List<LatchTrigger> parse(List<JBeamAssembler.PartEntry> parts, SoftBodyVehicle vehicle,
+                                    List<File> assetRoots, String namespace) {
         Map<String, String> events = new HashMap<>();
         Map<String, String> links = new HashMap<>();
+        Map<String, String> modernLinks = new HashMap<>();
         for (var part : parts) {
             for (Row row : rows(part.json, "events")) {
                 String event = row.string("id");
@@ -35,12 +43,7 @@ final class JBeamLatchTriggerParser {
                 String command = row.option("onDown");
                 if (command == null) command = row.option("onUp");
                 if (command == null) continue;
-                var match = DIRECT_TOGGLE.matcher(command);
-                if (match.matches() && vehicle.couplers.hasLatchGroup(match.group(2))) {
-                    events.put(event, match.group(2));
-                } else {
-                    events.remove(event);
-                }
+                bindAction(events, event, command, vehicle);
             }
             for (Row row : rows(part.json, "triggerEventLinks")) {
                 String id = row.string("triggerid:triggers");
@@ -49,8 +52,24 @@ final class JBeamLatchTriggerParser {
                     links.put(id, event);
                 }
             }
+            for (Row row : rows(part.json, "triggerEventLinks2")) {
+                String id = row.string("triggerid:triggers2");
+                String action = row.string("inputaction");
+                if (id != null && action != null && "action0".equals(row.string("triggerinput"))) {
+                    modernLinks.put(id, action);
+                }
+            }
         }
-        if (events.isEmpty() || links.isEmpty()) return List.of();
+        Map<String, String> actions = new HashMap<>();
+        if (!modernLinks.isEmpty() && !assetRoots.isEmpty()) {
+            readActionMaps(actions, assetRoots, "common", vehicle);
+            if (!"common".equalsIgnoreCase(namespace)) {
+                readActionMaps(actions, assetRoots, namespace, vehicle);
+            }
+        }
+        if ((events.isEmpty() || links.isEmpty()) && (actions.isEmpty() || modernLinks.isEmpty())) {
+            return List.of();
+        }
 
         NodeContainer nodes = vehicle.nodes;
         Vector3d center = new Vector3d();
@@ -66,15 +85,55 @@ final class JBeamLatchTriggerParser {
 
         Map<String, LatchTrigger> triggers = new LinkedHashMap<>();
         for (var part : parts) {
-            for (Row row : rows(part.json, "triggers")) {
-                String id = row.string("id");
-                String group = events.get(links.get(id));
-                if (id == null || group == null) continue;
-                LatchTrigger trigger = trigger(row, part.variables, vehicle, group, center);
-                if (trigger != null) triggers.put(id, trigger);
-            }
+            addTriggers(triggers, part, "triggers", links, events, vehicle, center);
+            addTriggers(triggers, part, "triggers2", modernLinks, actions, vehicle, center);
         }
         return List.copyOf(triggers.values());
+    }
+
+    private static void readActionMaps(Map<String, String> groups, List<File> roots, String namespace,
+                                       SoftBodyVehicle vehicle) {
+        for (var entry : AssetScanner.INSTANCE.scan(roots, namespace).entries()) {
+            if (!entry.logicalPath().endsWith(".interaction.json")) continue;
+            try {
+                JsonElement data = JsonParser.parseString(RelaxedJson.clean(
+                        new String(entry.readBytes(), StandardCharsets.UTF_8)));
+                if (!(data instanceof JsonObject map) || !(map.get("actions") instanceof JsonObject actions)) {
+                    continue;
+                }
+                for (var action : actions.entrySet()) {
+                    if (!(action.getValue() instanceof JsonObject fields)) continue;
+                    String command = JBeamParser.getStringCell(fields.get("onDown"));
+                    if (command == null) command = JBeamParser.getStringCell(fields.get("onUp"));
+                    bindAction(groups, action.getKey(), command, vehicle);
+                }
+            } catch (IOException | com.google.gson.JsonParseException exception) {
+                LoggerFactory.getLogger(JBeamLatchTriggerParser.class)
+                        .warn("Could not read interaction map {}", entry.sourceAddress(), exception);
+            }
+        }
+    }
+
+    private static void bindAction(Map<String, String> groups, String action, String command,
+                                   SoftBodyVehicle vehicle) {
+        groups.remove(action);
+        if (command == null) return;
+        var match = DIRECT_TOGGLE.matcher(command);
+        if (match.matches() && vehicle.couplers.hasLatchGroup(match.group(2))) {
+            groups.put(action, match.group(2));
+        }
+    }
+
+    private static void addTriggers(Map<String, LatchTrigger> triggers, JBeamAssembler.PartEntry part,
+                                    String section, Map<String, String> links, Map<String, String> groups,
+                                    SoftBodyVehicle vehicle, Vector3d center) {
+        for (Row row : rows(part.json, section)) {
+            String id = row.string("id");
+            String group = groups.get(links.get(id));
+            if (id == null || group == null) continue;
+            LatchTrigger trigger = trigger(row, part.variables, vehicle, group, center);
+            if (trigger != null) triggers.put(id, trigger);
+        }
     }
 
     private static LatchTrigger trigger(Row row, Map<String, Double> variables, SoftBodyVehicle vehicle,
@@ -112,7 +171,7 @@ final class JBeamLatchTriggerParser {
         var endpoints = vehicle.couplers.latchEndpointsForPart(group, nodes.partId[ref], nodes);
         var handle = endpoints == null
                 ? new SoftBodyVehicle.LatchHandle(ref, 0, group, -1, 0)
-                : new SoftBodyVehicle.LatchHandle(endpoints.flap(), 0, group, endpoints.body(), OPEN_SPEED);
+                : new SoftBodyVehicle.LatchHandle(endpoints.flap(), 0, group, endpoints.body(), 0);
         return new LatchTrigger(handle, ref, x, y, sphere, size, offset, rotation, outward);
     }
 

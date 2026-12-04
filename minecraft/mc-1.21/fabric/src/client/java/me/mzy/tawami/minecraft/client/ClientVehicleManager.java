@@ -29,7 +29,6 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.chunk.ChunkStatus;
 import org.joml.Vector3d;
-import org.joml.Vector3dc;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -573,13 +572,15 @@ public final class ClientVehicleManager {
         return managed != null && managed.active ? managed.softBody : null;
     }
 
-    public static boolean tryToggleLatch(Entity player, Vec3d start, Vec3d direction,
-                                         double reach, float tickDelta) {
-        SoftBodyVehicle target = null;
-        SoftBodyVehicle.LatchHandle closest = null;
-        Vector3dc openingDirection = null;
-        Vector3d rayStart = toJoml(start);
-        Vector3d rayDirection = toJoml(direction);
+    public record LatchTarget(SoftBodyVehicle vehicle, SoftBodyVehicle.LatchHandle handle,
+                              LatchTrigger.Volume volume) {
+        public void toggle() {
+            vehicle.queueLatchToggle(handle, volume.outward());
+        }
+    }
+
+    public static List<LatchTarget> latchTargets(Entity player, float tickDelta) {
+        List<LatchTarget> targets = new ArrayList<>();
         float[] position = new float[3];
         for (ManagedVehicle managed : TRACKED_VEHICLES.values()) {
             PhysicsVehicleEntity entity = managed.entity;
@@ -590,59 +591,31 @@ public final class ClientVehicleManager {
             if (vehicle.latchHandles().isEmpty() && vehicle.latchTriggers().isEmpty()) continue;
             Vec3d origin = getRenderedEntityOrigin(entity, tickDelta);
             for (SoftBodyVehicle.LatchHandle handle : vehicle.latchHandles()) {
-                Vec3d center = latchNodePosition(vehicle, entity, origin, handle.node(), tickDelta, position);
-                double distance = raySphereDistance(start, direction, center, handle.radius());
-                if (distance < reach) {
-                    reach = distance;
-                    target = vehicle;
-                    closest = handle;
-                    openingDirection = null;
-                }
+                Vector3d center = latchNodePosition(vehicle, entity, origin, handle.node(), tickDelta, position);
+                targets.add(new LatchTarget(vehicle, handle, LatchTrigger.Volume.sphere(center, handle.radius(), null)));
             }
             for (LatchTrigger trigger : vehicle.latchTriggers()) {
-                var ref = toJoml(latchNodePosition(vehicle, entity, origin, trigger.refNode(), tickDelta, position));
-                var x = toJoml(latchNodePosition(vehicle, entity, origin, trigger.xNode(), tickDelta, position));
-                var y = toJoml(latchNodePosition(vehicle, entity, origin, trigger.yNode(), tickDelta, position));
-                var hit = trigger.pick(rayStart, rayDirection, reach, ref, x, y);
-                if (hit != null) {
-                    reach = hit.distance();
-                    target = vehicle;
-                    closest = trigger.handle();
-                    openingDirection = hit.outward();
-                }
+                var ref = latchNodePosition(vehicle, entity, origin, trigger.refNode(), tickDelta, position);
+                var x = latchNodePosition(vehicle, entity, origin, trigger.xNode(), tickDelta, position);
+                var y = latchNodePosition(vehicle, entity, origin, trigger.yNode(), tickDelta, position);
+                var volume = trigger.volume(ref, x, y);
+                if (volume != null) targets.add(new LatchTarget(vehicle, trigger.handle(), volume));
             }
         }
-        if (target == null) return false;
-        target.queueLatchToggle(closest, openingDirection);
-        return true;
+        return targets;
     }
 
-    private static Vec3d latchNodePosition(SoftBodyVehicle vehicle, PhysicsVehicleEntity entity,
-                                           Vec3d origin, int node, float tickDelta, float[] out) {
+    private static Vector3d latchNodePosition(SoftBodyVehicle vehicle, PhysicsVehicleEntity entity,
+                                             Vec3d origin, int node, float tickDelta, float[] out) {
         if (vehicle.renderTimeline.sampleNodeAtTickDeltaRelativeTo(
                 tickDelta, node, origin.x, origin.y, origin.z, out)) {
-            return origin.add(out[0], out[1], out[2]);
+            return new Vector3d(origin.x + out[0], origin.y + out[1], origin.z + out[2]);
         }
         NodeContainer nodes = vehicle.nodes;
-        return entity.getPos().add(
-                interpolate(nodes.renderSnapPrevX[node], nodes.renderSnapCurrX[node], tickDelta),
-                interpolate(nodes.renderSnapPrevY[node], nodes.renderSnapCurrY[node], tickDelta),
-                interpolate(nodes.renderSnapPrevZ[node], nodes.renderSnapCurrZ[node], tickDelta));
-    }
-
-    private static Vector3d toJoml(Vec3d value) {
-        return new Vector3d(value.x, value.y, value.z);
-    }
-
-    /** Entry distance along a unit ray, or positive infinity for a miss. */
-    static double raySphereDistance(Vec3d start, Vec3d direction, Vec3d center, double radius) {
-        Vec3d offset = center.subtract(start);
-        double alongRay = offset.dotProduct(direction);
-        double radiusSquared = radius * radius;
-        double discriminant = radiusSquared - (offset.lengthSquared() - alongRay * alongRay);
-        if (!(discriminant >= 0.0)) return Double.POSITIVE_INFINITY;
-        double halfChord = Math.sqrt(discriminant);
-        return alongRay + halfChord < 0.0 ? Double.POSITIVE_INFINITY : Math.max(0.0, alongRay - halfChord);
+        return new Vector3d(
+                entity.getX() + interpolate(nodes.renderSnapPrevX[node], nodes.renderSnapCurrX[node], tickDelta),
+                entity.getY() + interpolate(nodes.renderSnapPrevY[node], nodes.renderSnapCurrY[node], tickDelta),
+                entity.getZ() + interpolate(nodes.renderSnapPrevZ[node], nodes.renderSnapCurrZ[node], tickDelta));
     }
 
     public static void initRenderHooks() {

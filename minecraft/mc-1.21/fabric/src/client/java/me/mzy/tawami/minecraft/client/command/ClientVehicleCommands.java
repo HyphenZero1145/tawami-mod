@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import me.mzy.tawami.assets.vehicle.VehicleCatalog;
 import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
+import me.mzy.tawami.minecraft.client.render.LatchDebugRenderer;
 import me.mzy.tawami.minecraft.network.VehicleSpawnPayload;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -34,13 +35,24 @@ public final class ClientVehicleCommands {
                     .then(ClientCommandManager.literal("debug")
                             .then(ClientCommandManager.literal("beams")
                                     .then(ClientCommandManager.literal("on").executes(context -> setBeamDebug(context, true)))
-                                    .then(ClientCommandManager.literal("off").executes(context -> setBeamDebug(context, false))))));
+                                    .then(ClientCommandManager.literal("off").executes(context -> setBeamDebug(context, false))))
+                            .then(ClientCommandManager.literal("handles")
+                                    .then(ClientCommandManager.literal("on").executes(context -> setHandleDebug(context, true)))
+                                    .then(ClientCommandManager.literal("off").executes(context -> setHandleDebug(context, false))))));
         });
     }
 
     private static int setBeamDebug(CommandContext<FabricClientCommandSource> context, boolean enabled) {
         BeamDebugRenderer.setEnabled(enabled);
         context.getSource().sendFeedback(Text.literal("Tawami beam wireframe " + (enabled ? "enabled" : "disabled")));
+        return 1;
+    }
+
+    private static int setHandleDebug(CommandContext<FabricClientCommandSource> context, boolean enabled) {
+        LatchDebugRenderer.setEnabled(enabled);
+        context.getSource().sendFeedback(Text.literal(enabled
+                ? "Door handle hitboxes shown. Aim at a green outline to use the handle."
+                : "Door handle hitboxes hidden."));
         return 1;
     }
     private static int requestSpawn(CommandContext<FabricClientCommandSource> context, String pcFile) {

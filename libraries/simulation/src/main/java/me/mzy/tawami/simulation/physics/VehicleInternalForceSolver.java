@@ -160,6 +160,7 @@ public final class VehicleInternalForceSolver {
                 (float) inputs.get(v.brakeInputSignalId),
                 (float) inputs.get(v.parkingBrakeInputSignalId),
                 dt);
+        v.applyLatchOpeningForces(dt);
 
         // ==========================================
         // ==========================================

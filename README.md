@@ -235,10 +235,14 @@ leave their capture range, bringing the door back into range can latch it
 automatically. Use the handle again while released to start pulling the door
 closed from its current position. Right-clicking the vehicle body outside a
 handle still requests a seat. Handle actions use the local vehicle simulation.
-Legacy JBeam box and sphere triggers can also act as handles when their
-`action0` event names a direct `advancedCouplerControl` group toggle.
-Tawami maps that reference to its own latch command. For other action
-expressions or `triggers2` assets, use an explicit Tawami handle entry.
+JBeam box and sphere triggers can also act as handles when their `action0`
+event names a direct `advancedCouplerControl` group toggle. For `triggers2`,
+Tawami resolves the action from the vehicle and common `*.interaction.json`
+maps. Use a Tawami handle entry for other action expressions.
+
+`/tawami debug handles on` shows the interaction volumes. Amber outlines mark
+available handles. The handle selected by the Use ray turns green.
+`/tawami debug handles off` hides the outlines.
 
 ---
 

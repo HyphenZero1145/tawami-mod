@@ -127,6 +127,17 @@ public final class CouplerContainer {
         return engaged;
     }
 
+    boolean canPushLatchOpen(String group) {
+        List<Integer> indices = latchGroups.get(group);
+        if (indices == null) return false;
+        boolean released = false;
+        for (int index : indices) {
+            if (state[index] == ATTACHED || state[index] == LATCHING) return false;
+            released |= state[index] == RELEASED || state[index] == OPEN;
+        }
+        return released;
+    }
+
     /** Solves each pair once after ordinary forces have updated node velocities. */
     public void solveVelocityConstraints(NodeContainer nodes, float dt) {
         if (!(dt > 0.0f) || !Float.isFinite(dt)) return;

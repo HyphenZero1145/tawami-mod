@@ -1,10 +1,11 @@
 package me.mzy.tawami.minecraft.client;
 
 import me.mzy.tawami.simulation.physics.NodeContainer;
+import me.mzy.tawami.simulation.physics.LatchTrigger;
 import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
 import me.mzy.tawami.simulation.physics.VehicleCameraData;
 import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -15,15 +16,16 @@ class ClientVehicleBoundsTest {
 
     @Test
     void handleRayUsesTheNearSurfaceAndIgnoresSpheresBehindOrOffAxis() {
-        Vec3d direction = new Vec3d(1, 0, 0);
-        assertEquals(1.5, ClientVehicleManager.raySphereDistance(
-                Vec3d.ZERO, direction, new Vec3d(2, 0, 0), 0.5), 1e-6);
-        assertEquals(0.0, ClientVehicleManager.raySphereDistance(
-                Vec3d.ZERO, direction, new Vec3d(0.25, 0, 0), 0.5), 0.0);
-        assertEquals(Double.POSITIVE_INFINITY, ClientVehicleManager.raySphereDistance(
-                Vec3d.ZERO, direction, new Vec3d(-2, 0, 0), 0.5));
-        assertEquals(Double.POSITIVE_INFINITY, ClientVehicleManager.raySphereDistance(
-                Vec3d.ZERO, direction, new Vec3d(2, 0.6, 0), 0.5));
+        Vector3d start = new Vector3d();
+        Vector3d direction = new Vector3d(1, 0, 0);
+        assertEquals(1.5, LatchTrigger.Volume.sphere(new Vector3d(2, 0, 0), 0.5, null)
+                .hitDistance(start, direction, 3.0), 1e-6);
+        assertEquals(0.0, LatchTrigger.Volume.sphere(new Vector3d(0.25, 0, 0), 0.5, null)
+                .hitDistance(start, direction, 3.0), 0.0);
+        assertEquals(Double.POSITIVE_INFINITY, LatchTrigger.Volume.sphere(new Vector3d(-2, 0, 0), 0.5, null)
+                .hitDistance(start, direction, 3.0));
+        assertEquals(Double.POSITIVE_INFINITY, LatchTrigger.Volume.sphere(new Vector3d(2, 0.6, 0), 0.5, null)
+                .hitDistance(start, direction, 3.0));
     }
 
     @Test

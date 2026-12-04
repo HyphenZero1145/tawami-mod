@@ -16,6 +16,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
+import org.joml.Vector3d;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -264,9 +265,18 @@ public final class VehicleInputHandler {
 
     public static boolean tryVehicleLatchFromUse(MinecraftClient client) {
         if (client.player == null || client.player.isSpectator() || client.currentScreen != null) return false;
-        Entity camera = client.getCameraEntity();
-        if (camera == null) return false;
         float tickDelta = client.getRenderTickCounter().getTickDelta(true);
+        var target = findAimedLatch(client, tickDelta, ClientVehicleManager.latchTargets(client.player, tickDelta));
+        if (target == null) return false;
+        target.toggle();
+        return true;
+    }
+
+    public static ClientVehicleManager.LatchTarget findAimedLatch(
+            MinecraftClient client, float tickDelta, List<ClientVehicleManager.LatchTarget> targets) {
+        if (client.player == null || client.player.isSpectator() || targets.isEmpty()) return null;
+        Entity camera = client.getCameraEntity();
+        if (camera == null) return null;
         Vec3d start = camera.getCameraPosVec(tickDelta);
         double reach = client.player.getEntityInteractionRange();
         HitResult blockHit = camera.raycast(reach, tickDelta, false);
@@ -277,8 +287,18 @@ public final class VehicleInputHandler {
                 && !(hit.getEntity() instanceof PhysicsVehicleEntity)) {
             reach = Math.min(reach, start.distanceTo(hit.getPos()));
         }
-        return ClientVehicleManager.tryToggleLatch(client.player, start, camera.getRotationVec(tickDelta),
-                reach, tickDelta);
+        Vec3d direction = camera.getRotationVec(tickDelta);
+        Vector3d eye = new Vector3d(start.x, start.y, start.z);
+        Vector3d ray = new Vector3d(direction.x, direction.y, direction.z);
+        ClientVehicleManager.LatchTarget closest = null;
+        for (var target : targets) {
+            double distance = target.volume().hitDistance(eye, ray, reach);
+            if (distance < reach) {
+                reach = distance;
+                closest = target;
+            }
+        }
+        return closest;
     }
 
     static float steeringValue(boolean leftPressed, boolean rightPressed) {
