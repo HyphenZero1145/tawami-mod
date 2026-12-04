@@ -573,9 +573,9 @@ public final class ClientVehicleManager {
     }
 
     public record LatchTarget(SoftBodyVehicle vehicle, SoftBodyVehicle.LatchHandle handle,
-                              LatchTrigger.Volume volume) {
+                              LatchTrigger.Volume volume, boolean useAuthoredStop) {
         public void toggle() {
-            vehicle.queueLatchToggle(handle, volume.outward());
+            vehicle.queueLatchToggle(handle, useAuthoredStop);
         }
     }
 
@@ -592,14 +592,14 @@ public final class ClientVehicleManager {
             Vec3d origin = getRenderedEntityOrigin(entity, tickDelta);
             for (SoftBodyVehicle.LatchHandle handle : vehicle.latchHandles()) {
                 Vector3d center = latchNodePosition(vehicle, entity, origin, handle.node(), tickDelta, position);
-                targets.add(new LatchTarget(vehicle, handle, LatchTrigger.Volume.sphere(center, handle.radius(), null)));
+                targets.add(new LatchTarget(vehicle, handle, LatchTrigger.Volume.sphere(center, handle.radius(), null), false));
             }
             for (LatchTrigger trigger : vehicle.latchTriggers()) {
                 var ref = latchNodePosition(vehicle, entity, origin, trigger.refNode(), tickDelta, position);
                 var x = latchNodePosition(vehicle, entity, origin, trigger.xNode(), tickDelta, position);
                 var y = latchNodePosition(vehicle, entity, origin, trigger.yNode(), tickDelta, position);
                 var volume = trigger.volume(ref, x, y);
-                if (volume != null) targets.add(new LatchTarget(vehicle, trigger.handle(), volume));
+                if (volume != null) targets.add(new LatchTarget(vehicle, trigger.handle(), volume, true));
             }
         }
         return targets;

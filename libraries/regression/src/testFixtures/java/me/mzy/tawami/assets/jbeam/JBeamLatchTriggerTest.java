@@ -97,7 +97,7 @@ class JBeamLatchTriggerTest {
 
         PhysicsWorld world = new PhysicsWorld();
         world.addVehicle(vehicle);
-        vehicle.queueLatchToggle(trigger.handle(), volume.outward());
+        vehicle.queueLatchToggle(trigger.handle(), true);
         world.prepareStep(0.0005);
         assertEquals(CouplerContainer.RELEASED, vehicle.couplers.state[0]);
     }
@@ -149,7 +149,7 @@ class JBeamLatchTriggerTest {
             assertTrue(target.handle().pushFrom() >= 0);
             assertTrue(closest.outward().x() * sign > 0.5);
 
-            vehicle.queueLatchToggle(target.handle(), closest.outward());
+            vehicle.queueLatchToggle(target.handle(), true);
             world.prepareStep(0.0005);
             int flap = target.handle().node();
             int body = target.handle().pushFrom();
@@ -163,22 +163,26 @@ class JBeamLatchTriggerTest {
             }
             assertTrue(pair >= 0);
             assertEquals(CouplerContainer.RELEASED, vehicle.couplers.state[pair]);
-            double initialGap = (vehicle.nodes.posX[flap] - vehicle.nodes.posX[body]) * sign;
-            double largestGap = initialGap;
-            for (int step = 0; step < 3000; step++) {
+            String sideSuffix = side.toLowerCase(java.util.Locale.ROOT);
+            // CCF's secondary link reaches extension before its stiffer detent stop.
+            boolean ccf = "ccf".equals(model);
+            int limitFlap = vehicle.nodes.nameToIndex.get((ccf ? "d6" : "d5") + sideSuffix);
+            int limitBody = vehicle.nodes.nameToIndex.get((ccf ? "q5" : "f7") + sideSuffix);
+            double fullLength = extensionStopLength(vehicle, limitFlap, limitBody);
+            double closedLength = live(vehicle, limitFlap).distance(live(vehicle, limitBody));
+            assertTrue(fullLength > closedLength);
+            for (int step = 0; step < 7000; step++) {
                 vehicle.solveInternalForces(0.0005f, 1.0f);
-                largestGap = Math.max(largestGap, (vehicle.nodes.posX[flap] - vehicle.nodes.posX[body]) * sign);
             }
-            double travel = largestGap - initialGap;
-            assertTrue(travel > 0.24 && travel < 0.55, "Opening assist should leave the door ajar: " + travel);
-            double settledTravel = (vehicle.nodes.posX[flap] - vehicle.nodes.posX[body]) * sign - initialGap;
-            assertTrue(settledTravel > 0.22, "Door should remain ajar after the assist ends: " + settledTravel);
+            double heldLength = live(vehicle, limitFlap).distance(live(vehicle, limitBody));
+            assertEquals(fullLength, heldLength, 0.07 * (fullLength - closedLength),
+                    "The " + side + " door should stay near the authored extension stop");
             assertEquals(CouplerContainer.OPEN, vehicle.couplers.state[pair], "Door should stay unlatched");
 
-            vehicle.queueLatchToggle(target.handle(), closest.outward());
+            vehicle.queueLatchToggle(target.handle(), true);
             world.prepareStep(0.0005);
             assertEquals(CouplerContainer.LATCHING, vehicle.couplers.state[pair]);
-            for (int step = 0; step < 8000 && vehicle.couplers.state[pair] == CouplerContainer.LATCHING; step++) {
+            for (int step = 0; step < 16000 && vehicle.couplers.state[pair] == CouplerContainer.LATCHING; step++) {
                 vehicle.solveInternalForces(0.0005f, 1.0f);
             }
             assertEquals(CouplerContainer.ATTACHED, vehicle.couplers.state[pair], "Manual close should recouple the door");
@@ -189,5 +193,21 @@ class JBeamLatchTriggerTest {
 
     private static Vector3d rest(SoftBodyVehicle vehicle, int node) {
         return new Vector3d(vehicle.nodes.baseX[node], vehicle.nodes.baseY[node], vehicle.nodes.baseZ[node]);
+    }
+
+    private static Vector3d live(SoftBodyVehicle vehicle, int node) {
+        return new Vector3d(vehicle.nodes.posX[node], vehicle.nodes.posY[node], vehicle.nodes.posZ[node]);
+    }
+
+    private static double extensionStopLength(SoftBodyVehicle vehicle, int flap, int body) {
+        var beams = vehicle.boundedBeams;
+        for (int i = 0; i < beams.count; i++) {
+            if (beams.spring[i] != 0.0f || beams.limitSpring[i] <= 0.0f) continue;
+            if ((beams.node1[i] == flap && beams.node2[i] == body)
+                    || (beams.node1[i] == body && beams.node2[i] == flap)) {
+                return beams.baseRestLength[i] * (1.0 + beams.longBound[i]);
+            }
+        }
+        throw new AssertionError("Missing authored door stop");
     }
 }
