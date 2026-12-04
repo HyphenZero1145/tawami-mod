@@ -62,7 +62,8 @@ final class LatchOpeningAssist {
         double remainingFraction = 1.0;
         if (held == null) {
             Stop nearest = null;
-            for (Stop stop : stops) {
+            for (int i = 0; i < stops.size(); i++) {
+                Stop stop = stops.get(i);
                 if (beams.broken[stop.beam]) continue;
                 double fraction = stop.remaining(nodes, beams) / stop.stroke;
                 if (fraction < remainingFraction) {

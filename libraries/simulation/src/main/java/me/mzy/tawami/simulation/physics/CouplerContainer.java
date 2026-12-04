@@ -25,6 +25,9 @@ public final class CouplerContainer {
     public static final byte OPEN = 4;
 
     private static final int INITIAL_CAPACITY = 16;
+    private static final float MANUAL_CLOSE_SPEED = 1.25f;
+    private static final float MANUAL_CLOSE_SLOWDOWN = 5.0f;
+    private static final float MANUAL_CLOSE_FORCE = 600.0f;
 
     public int count;
     public int[] node1 = new int[INITIAL_CAPACITY];
@@ -35,6 +38,7 @@ public final class CouplerContainer {
     public float[] latchSpeed = new float[INITIAL_CAPACITY];
     public String[] breakGroup = new String[INITIAL_CAPACITY];
     public byte[] state = new byte[INITIAL_CAPACITY];
+    private boolean[] manualClose = new boolean[INITIAL_CAPACITY];
 
     private final Map<String, List<Integer>> breakGroupToCouplers = new HashMap<>();
     private final Map<String, List<Integer>> latchGroups = new HashMap<>();
@@ -74,6 +78,7 @@ public final class CouplerContainer {
         latchSpeed[index] = Math.max(0.0f, spec.latchSpeed());
         breakGroup[index] = normalizeGroup(spec.breakGroup());
         state[index] = LATCHING;
+        manualClose[index] = false;
         if (breakGroup[index] != null) {
             breakGroupToCouplers.computeIfAbsent(breakGroup[index], ignored -> new ArrayList<>())
                     .add(index);
@@ -106,6 +111,10 @@ public final class CouplerContainer {
     }
 
     boolean toggleLatchGroup(String group) {
+        return toggleLatchGroup(group, false);
+    }
+
+    boolean toggleLatchGroup(String group, boolean assistManualClose) {
         List<Integer> indices = latchGroups.get(group);
         if (indices == null) return false;
         boolean engaged = false;
@@ -120,8 +129,10 @@ public final class CouplerContainer {
             if (!engaged) {
                 // Manual close starts a velocity-limited pull from the current separation.
                 state[index] = LATCHING;
+                manualClose[index] = assistManualClose;
             } else if (state[index] == ATTACHED || state[index] == LATCHING) {
                 state[index] = RELEASED;
+                manualClose[index] = false;
             }
         }
         return engaged;
@@ -131,7 +142,8 @@ public final class CouplerContainer {
         List<Integer> indices = latchGroups.get(group);
         if (indices == null) return false;
         boolean released = false;
-        for (int index : indices) {
+        for (int i = 0; i < indices.size(); i++) {
+            int index = indices.get(i);
             if (state[index] == ATTACHED || state[index] == LATCHING) return false;
             released |= state[index] == RELEASED || state[index] == OPEN;
         }
@@ -165,6 +177,7 @@ public final class CouplerContainer {
                 }
                 if (!(distanceSq <= radiusSq)) continue;
                 state[i] = LATCHING;
+                manualClose[i] = false;
             }
             float distance = (float) Math.sqrt(Math.max(0.0f, distanceSq));
             float nx = 0.0f, ny = 0.0f, nz = 0.0f;
@@ -182,8 +195,16 @@ public final class CouplerContainer {
             float desiredY;
             float desiredZ;
 
+            boolean assisted = state[i] == LATCHING && manualClose[i] && distance > lockRadius[i];
             if (state[i] == LATCHING && distance > lockRadius[i]) {
-                float closingSpeed = Math.min(latchSpeed[i], (distance - lockRadius[i]) * invDt);
+                float speedLimit = latchSpeed[i];
+                if (assisted) {
+                    // Return to the authored approach speed before the lock engages.
+                    float outsideCapture = Math.max(0.0f, distance - Math.max(captureRadius[i], lockRadius[i]));
+                    float boost = Math.min(MANUAL_CLOSE_SPEED, speedLimit + outsideCapture * MANUAL_CLOSE_SLOWDOWN);
+                    speedLimit = Math.max(speedLimit, boost);
+                }
+                float closingSpeed = Math.min(speedLimit, (distance - lockRadius[i]) * invDt);
                 desiredX = -nx * closingSpeed;
                 desiredY = -ny * closingSpeed;
                 desiredZ = -nz * closingSpeed;
@@ -194,6 +215,7 @@ public final class CouplerContainer {
                 rvz = nz * radialVelocity;
             } else {
                 state[i] = ATTACHED;
+                manualClose[i] = false;
                 float correctionSpeed = distance > lockRadius[i]
                         ? Math.min(latchSpeed[i], (distance - lockRadius[i]) * invDt)
                         : 0.0f;
@@ -209,9 +231,20 @@ public final class CouplerContainer {
             float impulseMagnitude = (float) Math.sqrt(
                     impulseX * impulseX + impulseY * impulseY + impulseZ * impulseZ);
             float requiredForce = impulseMagnitude * invDt;
-            if (!Float.isFinite(requiredForce) || requiredForce > strength[i]) {
+            if (!Float.isFinite(requiredForce) || (!assisted && requiredForce > strength[i])) {
                 state[i] = BROKEN;
                 continue;
+            }
+            if (assisted) {
+                // A manual pull can fall short against an obstacle without breaking
+                // the latch merely because the requested speed was unreachable.
+                float limit = Math.min(MANUAL_CLOSE_FORCE, strength[i]);
+                if (requiredForce > limit) {
+                    float scale = limit / requiredForce;
+                    impulseX *= scale;
+                    impulseY *= scale;
+                    impulseZ *= scale;
+                }
             }
 
             float invM1 = 1.0f / m1;
@@ -233,6 +266,7 @@ public final class CouplerContainer {
 
     public void reset() {
         for (int i = 0; i < count; i++) state[i] = LATCHING;
+        Arrays.fill(manualClose, false);
         Arrays.fill(attachedNodeMask, false);
     }
 
@@ -254,6 +288,7 @@ public final class CouplerContainer {
         latchSpeed = Utility.expand(latchSpeed, newSize);
         breakGroup = java.util.Arrays.copyOf(breakGroup, newSize);
         state = java.util.Arrays.copyOf(state, newSize);
+        manualClose = Arrays.copyOf(manualClose, newSize);
     }
 
     private static String normalizeGroup(String group) {

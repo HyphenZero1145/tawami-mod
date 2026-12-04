@@ -9,6 +9,7 @@ import me.mzy.tawami.simulation.util.Utility;
 import org.joml.Vector3d;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -36,7 +37,7 @@ public class SoftBodyVehicle {
     public final BeamContainer normalBeams = new BeamContainer();
     public final CouplerContainer couplers = new CouplerContainer();
     private final ArrayDeque<LatchToggle> pendingLatchToggles = new ArrayDeque<>();
-    private final Map<String, LatchOpeningAssist> latchOpenings = new HashMap<>();
+    private final List<ActiveLatchOpening> latchOpenings = new ArrayList<>();
     private List<LatchHandle> latchHandles = List.of();
     private List<LatchTrigger> latchTriggers = List.of();
     public final HydroContainer hydros = new HydroContainer();
@@ -341,6 +342,7 @@ public class SoftBodyVehicle {
     public record LatchHandle(int node, double radius, String latchGroup, int pushFrom, float openSpeed) {}
 
     private record LatchToggle(LatchHandle handle, boolean useAuthoredStop) {}
+    private record ActiveLatchOpening(String group, LatchOpeningAssist assist) {}
 
     public List<LatchHandle> latchHandles() {
         return latchHandles;
@@ -372,11 +374,11 @@ public class SoftBodyVehicle {
         while ((toggle = pendingLatchToggles.pollFirst()) != null) {
             LatchHandle handle = toggle.handle();
             String group = handle.latchGroup();
-            latchOpenings.remove(group);
-            if (!couplers.toggleLatchGroup(group) || handle.pushFrom() < 0) continue;
+            latchOpenings.removeIf(opening -> opening.group().equals(group));
+            if (!couplers.toggleLatchGroup(group, toggle.useAuthoredStop()) || handle.pushFrom() < 0) continue;
             if (toggle.useAuthoredStop()) {
                 var assist = LatchOpeningAssist.find(this, handle.node());
-                if (assist != null) latchOpenings.put(group, assist);
+                if (assist != null) latchOpenings.add(new ActiveLatchOpening(group, assist));
             } else if (handle.openSpeed() > 0.0f) {
                 pushLatchOpen(handle);
             }
@@ -384,12 +386,12 @@ public class SoftBodyVehicle {
     }
 
     void applyLatchOpeningForces(float dt) {
-        if (latchOpenings.isEmpty()) return;
-        var iterator = latchOpenings.entrySet().iterator();
-        while (iterator.hasNext()) {
-            var entry = iterator.next();
-            if (!couplers.canPushLatchOpen(entry.getKey()) || !entry.getValue().apply(nodes, boundedBeams, dt)) {
-                iterator.remove();
+        for (int i = 0; i < latchOpenings.size();) {
+            var opening = latchOpenings.get(i);
+            if (couplers.canPushLatchOpen(opening.group()) && opening.assist().apply(nodes, boundedBeams, dt)) {
+                i++;
+            } else {
+                latchOpenings.remove(i);
             }
         }
     }

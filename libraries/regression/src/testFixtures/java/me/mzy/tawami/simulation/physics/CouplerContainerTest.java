@@ -128,6 +128,28 @@ class CouplerContainerTest {
     }
 
     @Test
+    void manualCloseAcceleratesAtRangeAndUsesAuthoredSpeedNearCapture() {
+        SoftBodyVehicle vehicle = new SoftBodyVehicle(null);
+        vehicle.addNode(node("body", 0.0f));
+        vehicle.addNode(node("door", 1.0f));
+        assertTrue(vehicle.addCoupler(new PhysicsSpecs.CouplerSpec(
+                "body", "door", 10_000.0f, 0.04f, 0.005f, 0.2f, null), "door"));
+        var couplers = vehicle.couplers;
+        var nodes = vehicle.nodes;
+        couplers.state[0] = CouplerContainer.OPEN;
+        assertFalse(couplers.toggleLatchGroup("door", true));
+        float dt = 0.0005f;
+        couplers.solveVelocityConstraints(nodes, dt);
+        assertEquals(CouplerContainer.LATCHING, couplers.state[0]);
+        assertEquals(-0.6f, nodes.velX[1] - nodes.velX[0], 1e-6f);
+        assertEquals(0.0f, nodes.velX[0] + nodes.velX[1], 1e-6f);
+
+        nodes.posX[1] = 0.03f;
+        couplers.solveVelocityConstraints(nodes, dt);
+        assertEquals(-0.2f, nodes.velX[1] - nodes.velX[0], 1e-6f);
+    }
+
+    @Test
     void remainsFiniteWhileLatchingAndHoldingAtPhysicsRate() {
         SoftBodyVehicle vehicle = new SoftBodyVehicle(null);
         vehicle.addNode(node("a", 0.0f));

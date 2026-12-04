@@ -182,10 +182,11 @@ class JBeamLatchTriggerTest {
             vehicle.queueLatchToggle(target.handle(), true);
             world.prepareStep(0.0005);
             assertEquals(CouplerContainer.LATCHING, vehicle.couplers.state[pair]);
-            for (int step = 0; step < 16000 && vehicle.couplers.state[pair] == CouplerContainer.LATCHING; step++) {
+            for (int step = 0; step < 5000 && vehicle.couplers.state[pair] == CouplerContainer.LATCHING; step++) {
                 vehicle.solveInternalForces(0.0005f, 1.0f);
             }
-            assertEquals(CouplerContainer.ATTACHED, vehicle.couplers.state[pair], "Manual close should recouple the door");
+            assertEquals(CouplerContainer.ATTACHED, vehicle.couplers.state[pair],
+                    "Manual close from full extension should recouple the door within 2.5 seconds");
             vehicle.reset();
         }
         world.removeVehicle(vehicle);
