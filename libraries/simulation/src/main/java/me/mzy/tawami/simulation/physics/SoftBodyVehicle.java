@@ -6,6 +6,8 @@ import me.mzy.tawami.simulation.physics.electrics.ElectricSignals;
 import me.mzy.tawami.simulation.physics.electrics.ElectricSnapshot;
 import me.mzy.tawami.simulation.physics.powertrain.PowertrainSystem;
 import me.mzy.tawami.simulation.util.Utility;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -32,8 +34,9 @@ public class SoftBodyVehicle {
     public final ElectricBus electrics = new ElectricBus();
     public final BeamContainer normalBeams = new BeamContainer();
     public final CouplerContainer couplers = new CouplerContainer();
-    private final ArrayDeque<LatchHandle> pendingLatchToggles = new ArrayDeque<>();
+    private final ArrayDeque<LatchToggle> pendingLatchToggles = new ArrayDeque<>();
     private List<LatchHandle> latchHandles = List.of();
+    private List<LatchTrigger> latchTriggers = List.of();
     public final HydroContainer hydros = new HydroContainer();
     /** Support beams do not honour dampCutoffHz, matching the documented BeamNG beam types. */
     public final BeamContainer supportBeams = new BeamContainer(false);
@@ -335,6 +338,8 @@ public class SoftBodyVehicle {
 
     public record LatchHandle(int node, double radius, String latchGroup, int pushFrom, float openSpeed) {}
 
+    private record LatchToggle(LatchHandle handle, Vector3dc outward) {}
+
     public List<LatchHandle> latchHandles() {
         return latchHandles;
     }
@@ -343,42 +348,57 @@ public class SoftBodyVehicle {
         latchHandles = List.copyOf(handles);
     }
 
+    public List<LatchTrigger> latchTriggers() {
+        return latchTriggers;
+    }
+
+    public void setLatchTriggers(List<LatchTrigger> triggers) {
+        latchTriggers = List.copyOf(triggers);
+    }
+
     /** Enqueue from the host thread. The next prepared step applies each toggle once. */
     public void queueLatchToggle(LatchHandle handle) {
-        pendingLatchToggles.addLast(handle);
+        queueLatchToggle(handle, null);
+    }
+
+    public void queueLatchToggle(LatchHandle handle, Vector3dc outward) {
+        pendingLatchToggles.addLast(new LatchToggle(handle, outward == null ? null : new Vector3d(outward)));
     }
 
     void applyLatchToggles() {
-        LatchHandle handle;
-        while ((handle = pendingLatchToggles.pollFirst()) != null) {
+        LatchToggle toggle;
+        while ((toggle = pendingLatchToggles.pollFirst()) != null) {
+            LatchHandle handle = toggle.handle();
             if (couplers.toggleLatchGroup(handle.latchGroup()) && handle.pushFrom() >= 0
                     && handle.openSpeed() > 0.0f) {
-                pushLatchOpen(handle);
+                pushLatchOpen(handle, toggle.outward());
             }
         }
     }
 
-    private void pushLatchOpen(LatchHandle handle) {
+    private void pushLatchOpen(LatchHandle handle, Vector3dc outward) {
         int door = handle.node();
         int body = handle.pushFrom();
         float doorMass = nodes.mass[door];
         float bodyMass = nodes.mass[body];
         if (!(doorMass > KINDA_SMALL_NUMBER) || !(bodyMass > KINDA_SMALL_NUMBER)) return;
-        float dx = nodes.posX[door] - nodes.posX[body];
-        float dy = nodes.posY[door] - nodes.posY[body];
-        float dz = nodes.posZ[door] - nodes.posZ[body];
-        float distance = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (!(distance > KINDA_SMALL_NUMBER) || !Float.isFinite(distance)) return;
+        Vector3d normal = outward == null
+                ? new Vector3d(nodes.posX[door] - nodes.posX[body],
+                        nodes.posY[door] - nodes.posY[body], nodes.posZ[door] - nodes.posZ[body])
+                : new Vector3d(outward);
+        if (!(normal.lengthSquared() > KINDA_SMALL_NUMBER * KINDA_SMALL_NUMBER)
+                || !normal.isFinite()) return;
+        normal.normalize();
 
         float speed = Math.min(handle.openSpeed(), MAX_NODE_SPEED);
         float doorSpeed = speed * (bodyMass / (bodyMass + doorMass));
         float bodySpeed = speed * (doorMass / (bodyMass + doorMass));
-        nodes.velX[door] += (dx / distance) * doorSpeed;
-        nodes.velY[door] += (dy / distance) * doorSpeed;
-        nodes.velZ[door] += (dz / distance) * doorSpeed;
-        nodes.velX[body] -= (dx / distance) * bodySpeed;
-        nodes.velY[body] -= (dy / distance) * bodySpeed;
-        nodes.velZ[body] -= (dz / distance) * bodySpeed;
+        nodes.velX[door] += (float) (normal.x * doorSpeed);
+        nodes.velY[door] += (float) (normal.y * doorSpeed);
+        nodes.velZ[door] += (float) (normal.z * doorSpeed);
+        nodes.velX[body] -= (float) (normal.x * bodySpeed);
+        nodes.velY[body] -= (float) (normal.y * bodySpeed);
+        nodes.velZ[body] -= (float) (normal.z * bodySpeed);
     }
 
     public void addHydro(PhysicsSpecs.HydroSpec spec) {
@@ -941,6 +961,7 @@ public class SoftBodyVehicle {
         normalBeams.clear();
         couplers.clear();
         latchHandles = List.of();
+        latchTriggers = List.of();
         pendingLatchToggles.clear();
         hydros.clear();
         supportBeams.clear();

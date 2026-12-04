@@ -89,6 +89,22 @@ public final class CouplerContainer {
         return latchGroups.containsKey(group);
     }
 
+    public record LatchEndpoints(int flap, int body) {}
+
+    public LatchEndpoints latchEndpointsForPart(String group, int part, NodeContainer nodes) {
+        List<Integer> indices = latchGroups.get(group);
+        if (indices == null) return null;
+        for (int index : indices) {
+            int first = node1[index], second = node2[index];
+            boolean firstOnPart = nodes.partId[first] == part;
+            boolean secondOnPart = nodes.partId[second] == part;
+            if (firstOnPart != secondOnPart) {
+                return firstOnPart ? new LatchEndpoints(first, second) : new LatchEndpoints(second, first);
+            }
+        }
+        return null;
+    }
+
     boolean toggleLatchGroup(String group) {
         List<Integer> indices = latchGroups.get(group);
         if (indices == null) return false;

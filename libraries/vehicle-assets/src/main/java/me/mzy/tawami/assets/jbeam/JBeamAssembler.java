@@ -227,6 +227,7 @@ public class JBeamAssembler {
                 JBeamParser.parseLatchHandles(entry, vehicle, latchHandles);
             }
             vehicle.setLatchHandles(latchHandles);
+            vehicle.setLatchTriggers(JBeamLatchTriggerParser.parse(activeParts, vehicle));
 
             vehicle.finalizePhysicsSetup();
 

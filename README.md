@@ -235,8 +235,10 @@ leave their capture range, bringing the door back into range can latch it
 automatically. Use the handle again while released to start pulling the door
 closed from its current position. Right-clicking the vehicle body outside a
 handle still requests a seat. Handle actions use the local vehicle simulation.
-Vehicles with [BeamNG trigger definitions](https://documentation.beamng.com/modding/vehicle/sections/triggers/triggers2/)
-still need an explicit Tawami handle entry for this interaction.
+Legacy JBeam box and sphere triggers can also act as handles when their
+`action0` event names a direct `advancedCouplerControl` group toggle.
+Tawami maps that reference to its own latch command. For other action
+expressions or `triggers2` assets, use an explicit Tawami handle entry.
 
 ---
 
