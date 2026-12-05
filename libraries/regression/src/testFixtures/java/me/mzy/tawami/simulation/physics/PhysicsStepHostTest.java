@@ -1,5 +1,6 @@
 package me.mzy.tawami.simulation.physics;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -15,6 +16,23 @@ import org.junit.jupiter.api.Timeout;
 
 class PhysicsStepHostTest {
     private static final long TERRAIN_POSITION = VoxelSnapshot.asLong(12, 4, -3);
+
+    @Test
+    void reportsPreparationAndPublicationWithDetailedTimingsDisabled() {
+        PhysicsWorld world = new PhysicsWorld();
+        assertFalse(world.detailedTimingsEnabled());
+        var prepared = world.prepareStep(0.0005);
+        var result = world.simulatePreparedStep(prepared);
+        var timings = world.commitPreparedStep(result);
+        var completion = new AsyncPhysicsScheduler.Completion(timings, 0.0, false, null);
+
+        assertTrue(prepared.mcWorldScanMs() > 0.0);
+        assertEquals(prepared.mcWorldScanMs(), completion.preparationMs());
+        assertEquals(timings[8], completion.publicationMs());
+        assertEquals(timings[0],
+                completion.preparationMs() + completion.simulationAndQueueMs() + completion.publicationMs(),
+                1e-9);
+    }
 
     @Test
     @Timeout(5)

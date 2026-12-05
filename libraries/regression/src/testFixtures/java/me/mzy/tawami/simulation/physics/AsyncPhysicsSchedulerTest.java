@@ -18,6 +18,23 @@ import org.junit.jupiter.api.Timeout;
 class AsyncPhysicsSchedulerTest {
 
     @Test
+    void judgesClientBudgetAtSubmissionAndCollectionSeparately() {
+        double budgetMs = 1000.0 / 60.0;
+        double[] timings = new double[9];
+        timings[0] = 45.0;
+        timings[1] = 12.0;
+        timings[8] = 4.0;
+
+        assertFalse(new AsyncPhysicsScheduler.Completion(timings, 9.0, false, null)
+                .exceedsClientBudget(budgetMs));
+        assertTrue(new AsyncPhysicsScheduler.Completion(timings, 13.0, false, null)
+                .exceedsClientBudget(budgetMs));
+        timings[1] = 17.0;
+        assertTrue(new AsyncPhysicsScheduler.Completion(timings, 0.0, false, null)
+                .exceedsClientBudget(budgetMs));
+    }
+
+    @Test
     @Timeout(5)
     void keepsOneStepInFlightAndPublishesOnlyAtTickBarrier() throws Exception {
         FakePhysicsWorld world = new FakePhysicsWorld(60.0, false);

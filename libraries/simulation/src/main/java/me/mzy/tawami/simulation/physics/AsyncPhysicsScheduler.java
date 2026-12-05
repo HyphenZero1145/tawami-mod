@@ -137,5 +137,21 @@ public final class AsyncPhysicsScheduler implements AutoCloseable {
     }
 
     public record Completion(double[] timings, double waitMs, boolean overBudget, Throwable failure) {
+        public double preparationMs() {
+            return timings[1];
+        }
+
+        public double publicationMs() {
+            return timings[8];
+        }
+
+        public double simulationAndQueueMs() {
+            return timings[0] - preparationMs() - publicationMs();
+        }
+
+        /** Preparation and collection of the same step happen on different client ticks. */
+        public boolean exceedsClientBudget(double budgetMs) {
+            return preparationMs() >= budgetMs || waitMs + publicationMs() >= budgetMs;
+        }
     }
 }

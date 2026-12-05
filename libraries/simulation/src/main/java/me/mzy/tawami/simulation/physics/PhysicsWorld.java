@@ -543,7 +543,6 @@ public class PhysicsWorld {
         double postUpdateMs = detailedTimings ? (t4 - t3) / 1_000_000.0 : 0.0;
 
         double[] timings = new double[60];
-        if (detailedTimings) timings[1] = preparedStep.mcWorldScanMs();
         if (detailedTimings) timings[2] = internalForceMs;
         if (detailedTimings) {
             timings[3] = globalSAPMs;
@@ -607,6 +606,7 @@ public class PhysicsWorld {
         host.publish(result.preparedStep().activeVehicles());
         double[] timings = result.timings();
         timings[8] = (System.nanoTime() - commitStartedNanos) / 1_000_000.0;
+        timings[1] = result.preparedStep().mcWorldScanMs();
         timings[0] = (result.finishedNanos() - result.preparedStep().startedNanos()) / 1_000_000.0
                 + timings[8];
         return timings;

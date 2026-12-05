@@ -31,6 +31,13 @@ changed in Minecraft's Controls screen takes precedence. No config version or
 migration is needed for these optional settings.
 
 Ordinary play keeps total step timing and disables hot-loop stage clocks.
+Slow-step log entries include client preparation, worker time including queueing,
+barrier wait, and publication. Preparation occurs when a step is submitted.
+Barrier wait and publication occur together when the next client tick collects
+the result. The log also reports either client-side interval exceeding the
+16.7 ms frame budget, even when total physics time stays within 50 ms. Frame
+and physics budget messages have separate five-second rate limits.
+
 `physicsDetailedTimings` enables stage clocks outside captures. Trace recording
 automatically enables stage clocks for its duration, including collision refit
 and local SAP breakdowns. Press the recording key again to save the capture in

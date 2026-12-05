@@ -11,14 +11,19 @@ import me.mzy.tawami.simulation.physics.PhysicsWorld;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
 
+import java.util.Locale;
+
 /** Owns client-tick ordering around the asynchronous physics barrier. */
 public final class ClientPhysicsLoop {
     private static final double DELTA_TIME = 0.05;
+    private static final double FRAME_BUDGET_MS = 1000.0 / 60.0;
+    private static final long NOTICE_INTERVAL_NANOS = 5_000_000_000L;
     private final PhysicsWorld world;
     private final AsyncPhysicsScheduler scheduler;
     private final VehicleInputHandler input;
     private final PhysicsTraceController trace;
     private long lastOverrunNoticeNanos;
+    private long lastClientStallNoticeNanos;
     private boolean failureReported;
     private double lastTotalMs;
 
@@ -52,20 +57,41 @@ public final class ClientPhysicsLoop {
     }
 
     private void reportCompletion(MinecraftClient client, AsyncPhysicsScheduler.Completion completion) {
-        if (completion.failure() != null && !failureReported) {
-            failureReported = true;
-            Tawami.LOGGER.error("Asynchronous Tawami physics stopped after a worker failure", completion.failure());
-            notify(client, "Physics worker failed; simulation stopped. Check latest.log.");
-        } else if (completion.overBudget()) {
-            long now = System.nanoTime();
-            if (now - lastOverrunNoticeNanos < 5_000_000_000L) return;
-            lastOverrunNoticeNanos = now;
-            double totalMs = completion.timings()[0];
-            Tawami.LOGGER.error("Tawami physics step exceeded the 50 ms tick budget: {} ms (tick waited {} ms)",
-                    String.format("%.2f", totalMs), String.format("%.2f", completion.waitMs()));
-            notify(client, String.format("Physics overrun: %.2f ms (tick barrier %.2f ms)",
-                    totalMs, completion.waitMs()));
+        if (completion.failure() != null) {
+            if (!failureReported) {
+                failureReported = true;
+                Tawami.LOGGER.error("Asynchronous Tawami physics stopped after a worker failure", completion.failure());
+                notify(client, "Physics worker failed; simulation stopped. Check latest.log.");
+            }
+            return;
         }
+
+        boolean clientStall = completion.exceedsClientBudget(FRAME_BUDGET_MS);
+        if (!clientStall && !completion.overBudget()) return;
+
+        long now = System.nanoTime();
+        boolean reportStall = clientStall && noticeDue(now, lastClientStallNoticeNanos);
+        boolean reportOverrun = completion.overBudget() && noticeDue(now, lastOverrunNoticeNanos);
+        if (!reportStall && !reportOverrun) return;
+        if (reportStall) lastClientStallNoticeNanos = now;
+        if (reportOverrun) lastOverrunNoticeNanos = now;
+
+        double totalMs = completion.timings()[0];
+        String details = String.format(Locale.ROOT,
+                "%.2f ms (tick waited %.2f ms), prepare %.2f ms, worker + queue %.2f ms, publish %.2f ms",
+                totalMs, completion.waitMs(), completion.preparationMs(),
+                completion.simulationAndQueueMs(), completion.publicationMs());
+        if (reportOverrun) {
+            Tawami.LOGGER.error("Tawami physics step exceeded the 50 ms tick budget: {}", details);
+            notify(client, String.format(Locale.ROOT, "Physics overrun: %.2f ms (tick barrier %.2f ms)",
+                    totalMs, completion.waitMs()));
+        } else {
+            Tawami.LOGGER.warn("Tawami physics exceeded the client frame budget: {}", details);
+        }
+    }
+
+    private static boolean noticeDue(long now, long lastNotice) {
+        return lastNotice == 0L || now - lastNotice >= NOTICE_INTERVAL_NANOS;
     }
 
     private static void notify(MinecraftClient client, String message) {
