@@ -19,6 +19,14 @@ loom {
     runs.configureEach { runDir '../../../run' }
 	runs {
 		client {
+			if (project.hasProperty('physicsSpikeRecording')) {
+				def captures = rootProject.layout.buildDirectory.dir('physics-spike-recordings').get().asFile
+				captures.mkdirs()
+				def destination = new File(captures, "physics-${System.currentTimeMillis()}.jfr")
+				vmArg '-Dtawami.physicsStepJfr=true'
+				vmArg "-XX:FlightRecorderOptions=repository=${captures.absolutePath}"
+				vmArg "-XX:StartFlightRecording=name=TawamiPhysics,settings=default,maxage=15m,maxsize=128m,dumponexit=true,filename=${destination.absolutePath}"
+			}
 			if (project.hasProperty('internalForceMode')) {
 				vmArg "-Dtawami.internalForceMode=${project.property('internalForceMode')}"
 				if (project.property('internalForceMode') in ['simd', 'simdFused']) vmArg '--add-modules=jdk.incubator.vector'

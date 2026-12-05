@@ -22,6 +22,7 @@ public final class AsyncPhysicsScheduler implements AutoCloseable {
     private final ForkJoinPool physicsPool;
 
     private Future<PhysicsWorld.StepResult> inFlight;
+    private PhysicsStepEvent inFlightRecording;
     private Throwable failure;
     private boolean closed;
 
@@ -56,7 +57,11 @@ public final class AsyncPhysicsScheduler implements AutoCloseable {
             double waitMs = (System.nanoTime() - waitStartedNanos) / 1_000_000.0;
             double[] timings = physicsWorld.commitPreparedStep(result);
             physicsWorld.recordTraceCompletion(result, timings, waitMs);
-            return new Completion(timings, waitMs, timings[0] > TICK_BUDGET_MS, null);
+            Completion completion = new Completion(timings, waitMs, timings[0] > TICK_BUDGET_MS, null);
+            if (inFlightRecording != null) {
+                inFlightRecording.finish(completion, result.preparedStep().activeVehicles().size());
+            }
+            return completion;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             failure = exception;
@@ -67,6 +72,7 @@ public final class AsyncPhysicsScheduler implements AutoCloseable {
             return new Completion(null, 0.0, false, failure);
         } finally {
             inFlight = null;
+            inFlightRecording = null;
         }
     }
 
@@ -82,8 +88,20 @@ public final class AsyncPhysicsScheduler implements AutoCloseable {
             throw new IllegalStateException("A physics step is already in flight");
         }
 
-        PhysicsWorld.PreparedStep preparedStep = physicsWorld.prepareStep(dt);
-        inFlight = physicsPool.submit(() -> physicsWorld.simulatePreparedStep(preparedStep));
+        if (PhysicsStepEvent.recording()) {
+            PhysicsStepEvent event = new PhysicsStepEvent();
+            event.begin();
+            PhysicsWorld.PreparedStep preparedStep = physicsWorld.prepareStep(dt);
+            inFlight = physicsPool.submit(() -> {
+                PhysicsWorld.StepResult result = physicsWorld.simulatePreparedStep(preparedStep);
+                event.end();
+                return result;
+            });
+            inFlightRecording = event;
+        } else {
+            PhysicsWorld.PreparedStep preparedStep = physicsWorld.prepareStep(dt);
+            inFlight = physicsPool.submit(() -> physicsWorld.simulatePreparedStep(preparedStep));
+        }
     }
 
     public Throwable failure() {
@@ -111,6 +129,7 @@ public final class AsyncPhysicsScheduler implements AutoCloseable {
                 // The client is already stopping; the tick path reports live failures.
             } finally {
                 inFlight = null;
+                inFlightRecording = null;
             }
         }
 

@@ -42,3 +42,11 @@ and physics budget messages have separate five-second rate limits.
 automatically enables stage clocks for its duration, including collision refit
 and local SAP breakdowns. Press the recording key again to save the capture in
 `tawami-traces/`. Detailed timings belong in diagnostics/captures, not the HUD.
+
+For intermittent overruns, start the development client with
+`gradlew.bat --offline runClient -PphysicsSpikeRecording`. The client keeps a
+rolling JFR recording (15 minutes, up to 128 MB) and saves it to
+`build/physics-spike-recordings/` on normal exit. Close the client soon after
+a spike. The `tawami.PhysicsStep` events cover preparation and worker completion
+and include barrier wait, publication, stage times, and contact counts.
+Compare the slow step and its neighbors with JVM pauses in that recording.

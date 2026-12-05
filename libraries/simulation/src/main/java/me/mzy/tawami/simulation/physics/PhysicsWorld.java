@@ -121,7 +121,7 @@ public class PhysicsWorld {
 
     /** True when detailed timings are requested or an event trace is recording. */
     public boolean detailedTimingsEnabled() {
-        return detailedTimingsRequested || eventTrace.enabled();
+        return detailedTimingsRequested || eventTrace.enabled() || PhysicsStepEvent.recording();
     }
 
     public boolean eventTraceWriting() {
