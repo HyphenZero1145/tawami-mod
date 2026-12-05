@@ -1025,7 +1025,6 @@ public final class CollisionPipeline {
                         double noLoad      = wheels.noLoadCoef[wIdx];
                         double fullLoad    = wheels.fullLoadCoef[wIdx];
                         double slope       = wheels.loadSensitivitySlope[wIdx];
-                        double treadCoef   = wheels.treadCoef[wIdx];
 
                         double loadFactor = noLoad - (slope * equivalentLoadN);
                         if (loadFactor < fullLoad) loadFactor = fullLoad;
@@ -1043,8 +1042,9 @@ public final class CollisionPipeline {
                         }
 
                         double dynamicMuMultiplier = slidingBase + (staticBase - slidingBase) * speedFactor;
-                        mu_s = (staticBase * loadFactor * treadCoef)  * blockFriction;
-                        mu_k = (dynamicMuMultiplier * loadFactor * treadCoef) * blockFriction;
+                        // Tread interacts with surface roughness. Block contacts have no roughness model.
+                        mu_s = staticBase * loadFactor * blockFriction;
+                        mu_k = dynamicMuMultiplier * loadFactor * blockFriction;
                     }
 
                     if (hitY) {
