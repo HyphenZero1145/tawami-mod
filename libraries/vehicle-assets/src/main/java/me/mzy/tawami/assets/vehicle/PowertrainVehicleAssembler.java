@@ -71,6 +71,10 @@ public final class PowertrainVehicleAssembler {
             }
         }
         system.addSetup(specs, turbos, superchargers);
+        var selected = PowertrainInputAssembler.selectedDictionaries(selectedParts);
+        var controller = resolveDictionary(selectedParts, variables, selected,
+                "vehicleController", new java.util.ArrayList<>());
+        system.setVehicleController(controller == null ? Map.of() : controller);
     }
 
     private static ProjectTurboInputMapper.ScheduledAdmission admitTurbo(List<Device> specs,

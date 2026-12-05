@@ -37,6 +37,8 @@ public final class VehicleInputHandler {
     private final List<InputUtil.Key> starter;
     private final List<InputUtil.Key> shiftUp;
     private final List<InputUtil.Key> shiftDown;
+    private final List<InputUtil.Key> shiftModeToggle, autoClutchToggle;
+    private final TawamiConfig.Input configured;
     private final List<InputUtil.Key> rangeBoxToggle;
     private final List<InputUtil.Key> resetVehicle;
 
@@ -47,6 +49,7 @@ public final class VehicleInputHandler {
 
     private boolean shiftUpWasPressed;
     private boolean shiftDownWasPressed;
+    private boolean shiftModeWasPressed, autoClutchWasPressed;
     private boolean rangeBoxToggleWasPressed;
     private boolean resetWasPressed;
     private boolean exitWasPressed;
@@ -54,7 +57,7 @@ public final class VehicleInputHandler {
 
     public VehicleInputHandler(TawamiConfig.Input input) {
         TawamiConfig.Input defaults = TawamiConfig.Input.defaults();
-        TawamiConfig.Input configured = input == null ? new TawamiConfig.Input() : input;
+        configured = input == null ? new TawamiConfig.Input() : input;
         exitVehicle = resolve(configured.exitVehicle, defaults.exitVehicle, "exitVehicle");
         steering = resolve(configured.steering, defaults.steering, "steering");
         throttle = resolve(configured.throttle, defaults.throttle, "throttle");
@@ -63,6 +66,8 @@ public final class VehicleInputHandler {
         starter = resolve(configured.starter, defaults.starter, "starter");
         shiftUp = resolve(configured.shiftUp, defaults.shiftUp, "shiftUp");
         shiftDown = resolve(configured.shiftDown, defaults.shiftDown, "shiftDown");
+        shiftModeToggle = resolve(configured.shiftModeToggle, defaults.shiftModeToggle, "shiftModeToggle");
+        autoClutchToggle = resolve(configured.autoClutchToggle, defaults.autoClutchToggle, "autoClutchToggle");
         rangeBoxToggle = resolve(configured.rangeBoxToggle, defaults.rangeBoxToggle, "rangeBoxToggle");
         resetVehicle = resolve(configured.resetVehicle, defaults.resetVehicle, "resetVehicle");
 
@@ -80,6 +85,13 @@ public final class VehicleInputHandler {
         boolean shiftUpPressed = gameplayInput && pressed(window, shiftUp);
         boolean shiftDownPressed = gameplayInput && pressed(window, shiftDown);
         boolean rangeBoxTogglePressed = gameplayInput && pressed(window, rangeBoxToggle);
+
+        boolean shiftModePressed = gameplayInput && pressed(window, shiftModeToggle);
+        boolean autoClutchPressed = gameplayInput && pressed(window, autoClutchToggle);
+        boolean toggleShiftMode = shiftModePressed && !shiftModeWasPressed;
+        boolean toggleAutoClutch = autoClutchPressed && !autoClutchWasPressed;
+        shiftModeWasPressed = shiftModePressed;
+        autoClutchWasPressed = autoClutchPressed;
 
         SoftBodyVehicle nextControlled = findControlledVehicle(client);
         if (controlledVehicle != nextControlled) {
@@ -111,6 +123,19 @@ public final class VehicleInputHandler {
         }
 
         ElectricBus electrics = controlledVehicle.electrics;
+        applyDefault(electrics, ElectricSignals.SHIFT_MODE, configured.sportMode);
+        applyDefault(electrics, ElectricSignals.AUTO_CLUTCH, configured.autoClutch);
+        applyDefault(electrics, ElectricSignals.AUTO_REV_MATCH, configured.autoRevMatch);
+        applyDefault(electrics, ElectricSignals.AUTO_UPSHIFT_LIFT, configured.autoUpshiftLift);
+        electrics.set(ElectricSignals.DRIVER_SHIFT_CONTROL, 1);
+        if (toggleShiftMode) {
+            double selected = electrics.get(ElectricSignals.SHIFT_MODE);
+            boolean sport = selected == 0 ? controlledVehicle.powertrain.defaultSportMode() : selected > 0;
+            setShiftPreference(electrics, ElectricSignals.SHIFT_MODE, !sport);
+        }
+        if (toggleAutoClutch) {
+            setShiftPreference(electrics, ElectricSignals.AUTO_CLUTCH, electrics.get(ElectricSignals.AUTO_CLUTCH) < 0);
+        }
         electrics.set(ElectricSignals.STEERING_INPUT, steeringValue);
         electrics.set(ElectricSignals.THROTTLE_INPUT, throttleValue);
         electrics.set(ElectricSignals.BRAKE_INPUT, brakeValue);
@@ -129,7 +154,15 @@ public final class VehicleInputHandler {
         updateEdgeState(exitPressed, resetPressed, shiftUpPressed, shiftDownPressed, rangeBoxTogglePressed);
     }
 
-    private static SoftBodyVehicle findControlledVehicle(MinecraftClient client) {
+    private static void applyDefault(ElectricBus electrics, String signal, Boolean enabled) {
+        if (enabled != null && electrics.get(signal) == 0) setShiftPreference(electrics, signal, enabled);
+    }
+
+    public static void setShiftPreference(ElectricBus electrics, String signal, boolean enabled) {
+        electrics.set(signal, enabled ? 1 : -1);
+    }
+
+    public static SoftBodyVehicle findControlledVehicle(MinecraftClient client) {
         if (client.player == null) {
             return null;
         }
@@ -203,6 +236,7 @@ public final class VehicleInputHandler {
             return;
         }
         ElectricBus electrics = vehicle.electrics;
+        electrics.set(ElectricSignals.DRIVER_SHIFT_CONTROL, 0);
         electrics.set(ElectricSignals.STEERING_INPUT, 0.0);
         electrics.set(ElectricSignals.THROTTLE_INPUT, 0.0);
         electrics.set(ElectricSignals.BRAKE_INPUT, 0.0);

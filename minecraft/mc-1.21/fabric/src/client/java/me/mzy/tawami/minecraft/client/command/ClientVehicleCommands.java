@@ -1,8 +1,13 @@
 package me.mzy.tawami.minecraft.client.command;
 
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import me.mzy.tawami.assets.vehicle.VehicleCatalog;
+import me.mzy.tawami.minecraft.client.input.VehicleInputHandler;
+import me.mzy.tawami.simulation.physics.electrics.ElectricSignals;
+import net.minecraft.client.MinecraftClient;
 import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
 import me.mzy.tawami.minecraft.client.render.LatchDebugRenderer;
 import me.mzy.tawami.minecraft.network.VehicleSpawnPayload;
@@ -32,6 +37,14 @@ public final class ClientVehicleCommands {
                     .then(pcArgument);
             dispatcher.register(ClientCommandManager.literal("spawnvehicle").then(nameArgument));
             dispatcher.register(ClientCommandManager.literal("tawami")
+                    .then(ClientCommandManager.literal("transmission")
+                            .then(ClientCommandManager.literal("sport").executes(context ->
+                                    setTransmission(context, ElectricSignals.SHIFT_MODE, true, "Sport mode")))
+                            .then(ClientCommandManager.literal("manual").executes(context ->
+                                    setTransmission(context, ElectricSignals.SHIFT_MODE, false, "Manual mode")))
+                            .then(transmissionAssist("clutch", ElectricSignals.AUTO_CLUTCH))
+                            .then(transmissionAssist("rev-match", ElectricSignals.AUTO_REV_MATCH))
+                            .then(transmissionAssist("upshift-lift", ElectricSignals.AUTO_UPSHIFT_LIFT)))
                     .then(ClientCommandManager.literal("debug")
                             .then(ClientCommandManager.literal("beams")
                                     .then(ClientCommandManager.literal("on").executes(context -> setBeamDebug(context, true)))
@@ -40,6 +53,26 @@ public final class ClientVehicleCommands {
                                     .then(ClientCommandManager.literal("on").executes(context -> setHandleDebug(context, true)))
                                     .then(ClientCommandManager.literal("off").executes(context -> setHandleDebug(context, false))))));
         });
+    }
+
+    private static LiteralArgumentBuilder<FabricClientCommandSource> transmissionAssist(String name, String signal) {
+        return ClientCommandManager.literal(name)
+                .then(ClientCommandManager.argument("enabled", BoolArgumentType.bool()).executes(context -> {
+                    boolean enabled = BoolArgumentType.getBool(context, "enabled");
+                    return setTransmission(context, signal, enabled, name + (enabled ? " enabled" : " disabled"));
+                }));
+    }
+
+    private static int setTransmission(CommandContext<FabricClientCommandSource> context, String signal,
+                                       boolean enabled, String feedback) {
+        var vehicle = VehicleInputHandler.findControlledVehicle(MinecraftClient.getInstance());
+        if (vehicle == null) {
+            context.getSource().sendError(Text.literal("Enter a Tawami vehicle first"));
+            return 0;
+        }
+        VehicleInputHandler.setShiftPreference(vehicle.electrics, signal, enabled);
+        context.getSource().sendFeedback(Text.literal(feedback));
+        return 1;
     }
 
     private static int setBeamDebug(CommandContext<FabricClientCommandSource> context, boolean enabled) {

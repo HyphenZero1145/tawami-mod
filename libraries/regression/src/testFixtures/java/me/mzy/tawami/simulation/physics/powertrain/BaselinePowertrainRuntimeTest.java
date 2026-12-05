@@ -110,6 +110,38 @@ class BaselinePowertrainRuntimeTest {
         v.powertrain.reset(); v.powertrain.solve(DT,v.electrics.snapshot());
         assertEquals(0,v.powertrain.debugActiveRatio());
     }
+    @Test void driverSportHoldsABurnoutWithoutRefNodesAndResumesOnGrip() {
+        SoftBodyVehicle v = rig();
+        v.powertrain.requestShiftUp();
+        v.electrics.set(ElectricSignals.DRIVER_SHIFT_CONTROL, 1);
+        v.electrics.set(ElectricSignals.SHIFT_MODE, 1);
+        for (int wheel = 0; wheel < v.wheels.count; wheel++) v.wheels.tireRadius[wheel] = 1;
+        setRollingMotion(v, 100, 0);
+        v.powertrain.solve(DT, v.electrics.snapshot());
+        assertEquals("S · Hold", v.powertrain.drivingShiftDisplay());
+        assertEquals("1", v.powertrain.debugCurrentGearName());
+
+        setRollingMotion(v, 100, 100);
+        v.electrics.set(ElectricSignals.THROTTLE_INPUT, .2);
+        var inputs = v.electrics.snapshot();
+        for (int i = 0; i < 1600; i++) {
+            java.util.Arrays.fill(v.nodes.forceX, 0);
+            java.util.Arrays.fill(v.nodes.forceY, 0);
+            java.util.Arrays.fill(v.nodes.forceZ, 0);
+            v.powertrain.solve(DT, inputs);
+        }
+        assertEquals("S", v.powertrain.drivingShiftDisplay());
+        assertEquals("2", v.powertrain.debugCurrentGearName());
+    }
+
+    private static void setRollingMotion(SoftBodyVehicle v, float wheelOmega, float groundSpeed) {
+        for (int i = 0; i < v.nodes.count; i++) {
+            v.nodes.velY[i] = -wheelOmega * v.nodes.posZ[i];
+            v.nodes.velZ[i] = groundSpeed + wheelOmega * v.nodes.posY[i];
+        }
+        v.sampleMotion(DT);
+    }
+
     @Test void wheelBackdriveTransfersPowerIntoEngine() {
         SoftBodyVehicle v = rig(); v.powertrain.requestShiftUp();
         for (int wheel = 0; wheel < 2; wheel++) for (int i = wheel * 6 + 2; i < wheel * 6 + 6; i++) {

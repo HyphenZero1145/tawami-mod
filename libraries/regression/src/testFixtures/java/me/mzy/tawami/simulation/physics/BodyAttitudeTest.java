@@ -71,6 +71,23 @@ class BodyAttitudeTest {
         assertFalse(collapsed.bodyAttitudeDeg(new float[2]));
     }
 
+    @Test
+    void sideslipUsesHorizontalComDirectionAndFallsBackWithoutRefs() {
+        SoftBodyVehicle vehicle = rig(10, 0);
+        for (int i = 0; i < vehicle.nodes.count; i++) {
+            vehicle.nodes.velX[i] = 5;
+            vehicle.nodes.velY[i] = 2;
+            vehicle.nodes.velZ[i] = -15;
+        }
+        vehicle.sampleMotion(.01);
+        assertEquals(Math.hypot(5, 15), vehicle.horizontalSpeedMps(), EPS);
+        assertEquals(Math.atan2(5, 15), Math.abs(vehicle.sideslipRadians()), EPS);
+        vehicle.cameras.clear();
+        vehicle.sampleMotion(.01);
+        assertTrue(Double.isNaN(vehicle.sideslipRadians()));
+        assertEquals(Math.hypot(5, 15), vehicle.horizontalSpeedMps(), EPS);
+    }
+
     /**
      * A rig with the ref/back/left triple at unit distances: {@code back} one unit
      * behind {@code ref} along +z, {@code left} one unit to the +x side, then the whole

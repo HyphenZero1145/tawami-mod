@@ -8,7 +8,7 @@ import net.minecraft.text.Text;
 
 /** Minimal powertrain HUD for the Tawami vehicle the local player is riding. */
 public final class ClientVehicleHudRenderer {
-    private record HudState(int vehicleId, float engineRpm, String gear,
+    private record HudState(int vehicleId, float engineRpm, String gear, String shiftMode,
                             float turboPressurePsi, float superchargerPressurePsi) {}
 
     private static volatile HudState state;
@@ -32,6 +32,7 @@ public final class ClientVehicleHudRenderer {
         state = new HudState(vehicleId,
                 vehicle.powertrain.debugEngineRPM(),
                 vehicle.powertrain.debugCurrentGearName(),
+                vehicle.powertrain.drivingShiftDisplay(),
                 vehicle.powertrain.debugTurboPressurePSI(),
                 vehicle.powertrain.debugSuperchargerPressurePSI());
     }
@@ -50,7 +51,7 @@ public final class ClientVehicleHudRenderer {
             drawContext.drawTextWithShadow(client.textRenderer,
                     Text.literal(String.format("Engine RPM: %.0f", snapshot.engineRpm())), 10, 20, 0xFFFFFF);
             drawContext.drawTextWithShadow(client.textRenderer,
-                    Text.literal("Gear: " + snapshot.gear()), 10, 30, 0xFFFFFF);
+                    Text.literal("Gear: " + snapshot.gear() + (snapshot.shiftMode().isEmpty() ? "" : "  " + snapshot.shiftMode())), 10, 30, 0xFFFFFF);
             drawContext.drawTextWithShadow(client.textRenderer,
                     Text.literal(String.format("Turbo pressure proxy: %.2f PSI", snapshot.turboPressurePsi())), 10, 40, 0xFFFFFF);
             drawContext.drawTextWithShadow(client.textRenderer,

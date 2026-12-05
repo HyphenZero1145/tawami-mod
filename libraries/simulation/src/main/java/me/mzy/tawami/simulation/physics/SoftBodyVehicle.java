@@ -179,27 +179,19 @@ public class SoftBodyVehicle {
      */
     public boolean bodyAttitudeDeg(float[] out) {
         VehicleCameraData.RefNodes refs = cameras.refNodes();
-        if (refs == null) return false;
-        int r = refs.ref(), b = refs.back(), l = refs.left();
-        if (r < 0 || b < 0 || l < 0 || r >= nodes.count || b >= nodes.count || l >= nodes.count) {
-            return false;
-        }
-
-        double fx = nodes.posX[r] - nodes.posX[b];
-        double fy = nodes.posY[r] - nodes.posY[b];
-        double fz = nodes.posZ[r] - nodes.posZ[b];
-        double forwardLength = Math.sqrt(fx * fx + fy * fy + fz * fz);
-        if (forwardLength < 1.0e-9) return false;
+        if (!sampleBodyForward(refs)) return false;
+        int r = refs.ref(), l = refs.left();
+        if (l < 0 || l >= nodes.count) return false;
 
         double lx = nodes.posX[l] - nodes.posX[r];
         double ly = nodes.posY[l] - nodes.posY[r];
         double lz = nodes.posZ[l] - nodes.posZ[r];
         double leftLength = Math.sqrt(lx * lx + ly * ly + lz * lz);
-        if (leftLength < 1.0e-9) return false;
+        if (!Double.isFinite(leftLength) || leftLength < MIN_BODY_AXIS_LENGTH) return false;
 
         // Minecraft's world up is +Y, so the sine of each axis' elevation above
         // horizontal is just its normalised Y component.
-        out[0] = (float) Math.toDegrees(Math.asin(Math.clamp(fy / forwardLength, -1.0, 1.0)));
+        out[0] = (float) Math.toDegrees(Math.asin(Math.clamp(bodyForwardY, -1.0, 1.0)));
         out[1] = (float) Math.toDegrees(Math.asin(Math.clamp(ly / leftLength, -1.0, 1.0)));
         return true;
     }
@@ -224,6 +216,29 @@ public class SoftBodyVehicle {
 
     private final float[] previousComVelocity = new float[3];
     private boolean hasPreviousComVelocity;
+    private static final double MIN_BODY_AXIS_LENGTH = 1.0e-9;
+    private double bodyForwardX, bodyForwardY, bodyForwardZ;
+    private double horizontalSpeedMps;
+    private double sideslipRadians = Double.NaN;
+
+    public double horizontalSpeedMps() { return horizontalSpeedMps; }
+    /** Horizontal COM slip angle, or NaN when the reference axis is unavailable. */
+    public double sideslipRadians() { return sideslipRadians; }
+
+    private boolean sampleBodyForward(VehicleCameraData.RefNodes refs) {
+        if (refs == null) return false;
+        int r = refs.ref(), b = refs.back();
+        if (r < 0 || b < 0 || r >= nodes.count || b >= nodes.count) return false;
+        double x = nodes.posX[r] - nodes.posX[b];
+        double y = nodes.posY[r] - nodes.posY[b];
+        double z = nodes.posZ[r] - nodes.posZ[b];
+        double length = Math.sqrt(x * x + y * y + z * z);
+        if (!Double.isFinite(length) || length < MIN_BODY_AXIS_LENGTH) return false;
+        bodyForwardX = x / length;
+        bodyForwardY = y / length;
+        bodyForwardZ = z / length;
+        return true;
+    }
 
     /** Samples the centre-of-mass acceleration for the HUD; once per physics step. */
     public void sampleMotion(double dt) {
@@ -242,6 +257,12 @@ public class SoftBodyVehicle {
         vx /= totalMass; vy /= totalMass; vz /= totalMass;
         bodySpeedMps=(float)Math.sqrt(vx*vx+vy*vy+vz*vz);
 
+        horizontalSpeedMps = Math.hypot(vx, vz);
+        boolean hasAxis = sampleBodyForward(cameras.refNodes());
+        sideslipRadians = hasAxis && Math.hypot(bodyForwardX, bodyForwardZ) > MIN_BODY_AXIS_LENGTH
+                && horizontalSpeedMps > MIN_BODY_AXIS_LENGTH
+                ? Math.atan2(bodyForwardX * vz - bodyForwardZ * vx, bodyForwardX * vx + bodyForwardZ * vz)
+                : Double.NaN;
         if (!hasPreviousComVelocity) {
             previousComVelocity[0] = (float) vx;
             previousComVelocity[1] = (float) vy;
@@ -257,18 +278,8 @@ public class SoftBodyVehicle {
         previousComVelocity[1] = (float) vy;
         previousComVelocity[2] = (float) vz;
 
-        VehicleCameraData.RefNodes refs = cameras.refNodes();
-        if (refs == null) return;
-        int r = refs.ref(), b = refs.back();
-        if (r < 0 || b < 0 || r >= nodes.count || b >= nodes.count) return;
-        double fx = nodes.posX[r] - nodes.posX[b];
-        double fy = nodes.posY[r] - nodes.posY[b];
-        double fz = nodes.posZ[r] - nodes.posZ[b];
-        double length = Math.sqrt(fx * fx + fy * fy + fz * fz);
-        if (length < 1.0e-9) return;
-        fx /= length; fy /= length; fz /= length;
-
-        longitudinalAccelG = (float) ((ax * fx + ay * fy + az * fz) / 9.80665);
+        longitudinalAccelG = hasAxis
+                ? (float) ((ax * bodyForwardX + ay * bodyForwardY + az * bodyForwardZ) / 9.80665) : 0;
     }
 
     /** Clears the motion sampler so a reset does not report a spike across the gap. */
@@ -276,6 +287,8 @@ public class SoftBodyVehicle {
         hasPreviousComVelocity = false;
         longitudinalAccelG = 0.0f;
         bodySpeedMps=0;
+        horizontalSpeedMps = 0;
+        sideslipRadians = Double.NaN;
     }
 
     public void updateBeamPrecompression(double dt) {

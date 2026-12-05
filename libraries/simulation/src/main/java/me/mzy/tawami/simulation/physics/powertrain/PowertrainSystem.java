@@ -22,7 +22,10 @@ public final class PowertrainSystem implements PowertrainControlPort {
     private final Map<String,ProjectSuperchargerInputMapper.Admission> pendingSupercharger = new java.util.LinkedHashMap<>();
     private List<Device> inputDevices = List.of();
     private Unit[] units = new Unit[0];
-    private final int throttleId, clutchId, starterId, upId, downId;
+    private final int throttleId, clutchId, starterId, upId, downId, brakeId;
+    private final int driverShiftId, shiftModeId, autoClutchId, revMatchId, liftId;
+    private Map<String, Object> vehicleController = Map.of();
+    private volatile String drivingShiftDisplay = "";
     private boolean turboTorqueEnabled=true;
     private ProjectTurboPreparedDriver.SupplyMode turboSupplyMode=ProjectTurboPreparedDriver.SupplyMode.REQUEST;
     private long consumedUp, consumedDown;
@@ -55,6 +58,12 @@ public final class PowertrainSystem implements PowertrainControlPort {
         starterId = vehicle.electrics.register(ElectricSignals.STARTER_INPUT);
         upId = vehicle.electrics.register(ElectricSignals.SHIFT_UP_EVENT);
         downId = vehicle.electrics.register(ElectricSignals.SHIFT_DOWN_EVENT);
+        brakeId = vehicle.electrics.register(ElectricSignals.BRAKE_INPUT);
+        driverShiftId = vehicle.electrics.register(ElectricSignals.DRIVER_SHIFT_CONTROL);
+        shiftModeId = vehicle.electrics.register(ElectricSignals.SHIFT_MODE);
+        autoClutchId = vehicle.electrics.register(ElectricSignals.AUTO_CLUTCH);
+        revMatchId = vehicle.electrics.register(ElectricSignals.AUTO_REV_MATCH);
+        liftId = vehicle.electrics.register(ElectricSignals.AUTO_UPSHIFT_LIFT);
     }
     public void addSpecs(List<Device> specs) { pending.addAll(specs); }
     /** Receives setup products assembled from vehicle data outside the simulation coordinator. */
@@ -65,6 +74,10 @@ public final class PowertrainSystem implements PowertrainControlPort {
         pendingTurbo.putAll(turboAdmissions);
         pendingSupercharger.putAll(superchargerAdmissions);
     }
+    public void setVehicleController(Map<String, Object> values) {
+        vehicleController = new java.util.LinkedHashMap<>(values);
+    }
+
     public void finalizeSetup() {
         inputDevices = List.copyOf(pending);
         Build build = BaselinePowertrainCompiler.compile(inputDevices, vehicle.wheels);
@@ -73,7 +86,7 @@ public final class PowertrainSystem implements PowertrainControlPort {
         List<String> issues = new ArrayList<>(build.diagnostics());
         for (Drive drive : build.drives()) {
             try {
-                Unit unit = new Unit(drive, vehicle, issues);
+                Unit unit = new Unit(drive, vehicle, issues, vehicleController);
                 var scAdmission=pendingSupercharger.get(unit.name);
                 boolean combined=scAdmission!=null && pendingTurbo.containsKey(unit.name);
                 if(scAdmission!=null) {
@@ -281,7 +294,7 @@ public final class PowertrainSystem implements PowertrainControlPort {
     public void setConverterLockup(int driveIndex, double command) {
         if (units[driveIndex].hydraulic == null) throw new IllegalArgumentException("Drive has no torque converter");
         if (!Double.isFinite(command) || command<0 || command>1) throw new IllegalArgumentException("Lockup command must be in [0,1]");
-        units[driveIndex].lockupCommand=command;
+        units[driveIndex].lockupOverride = units[driveIndex].lockupCommand = command;
     }
     public void setCvtRatio(int driveIndex, double ratio) {
         if (units[driveIndex].cvt == null) throw new IllegalArgumentException("Drive has no CVT");
@@ -306,10 +319,24 @@ public final class PowertrainSystem implements PowertrainControlPort {
         long up = event(inputs.get(upId)), down = event(inputs.get(downId));
         long upSteps = up >= consumedUp ? up - consumedUp : 0;
         long downSteps = down >= consumedDown ? down - consumedDown : 0;
-        for (Unit unit : units) if (!unit.externalGear) { unit.gearbox.shift(upSteps); unit.gearbox.shift(-downSteps); }
         consumedUp = up;
         consumedDown = down;
-        solve(dt);
+        boolean driving = inputs.get(driverShiftId) > 0;
+        for (Unit unit : units) {
+            if (unit.externalGear || unit.externalControls || unit.shiftController == null || !driving) {
+                if (!unit.externalGear) {
+                    unit.gearbox.shift(upSteps);
+                    unit.gearbox.shift(-downSteps);
+                }
+                if (unit.shiftControllerActive) unit.shiftController.reset();
+                unit.shiftControllerActive = false;
+                continue;
+            }
+            unit.stepDrivingShift(vehicle, dt, inputs.get(shiftModeId), inputs.get(autoClutchId) >= 0,
+                    inputs.get(revMatchId) >= 0, inputs.get(liftId) > 0, upSteps, downSteps,
+                    throttle, pedal, axis(inputs.get(brakeId)));
+        }
+        solveDevices(dt, driving);
     }
     /** Package-local numerical reference only; no client command or electric input controls this. */
     void setTurboReferenceMode(ProjectTurboPreparedDriver.SupplyMode supply,boolean torqueEnabled) {
@@ -319,12 +346,20 @@ public final class PowertrainSystem implements PowertrainControlPort {
     private static long event(double value) { return Double.isFinite(value) && value > 0 ? (long) value : 0; }
     public void solve(float dt) {
         if (!Float.isFinite(dt) || dt <= 0) return;
+        solveDevices(dt, false);
+    }
+
+    private void solveDevices(float dt, boolean driving) {
         for (Unit unit : units) {
             unit.effectiveSupplyMode=turboSupplyMode;
+            boolean policy = driving && unit.shiftControllerActive;
+            unit.shiftPolicyApplied = policy;
+            unit.lockupCommand = Double.isNaN(unit.lockupOverride)
+                    ? (policy ? unit.shiftController.lockup() : 0) : unit.lockupOverride;
 
-            unit.effectiveThrottle = unit.externalControls ? unit.commandThrottle : throttle;
+            unit.effectiveThrottle = unit.externalControls ? unit.commandThrottle : policy ? unit.shiftController.throttle : throttle;
             unit.effectiveStarter = unit.externalControls ? unit.commandStarter : starter;
-            float clutchPedal = unit.externalControls ? unit.commandPedal : pedal;
+            float clutchPedal = unit.externalControls ? unit.commandPedal : policy ? unit.shiftController.pedal : pedal;
             unit.updateCvt(dt,unit.effectiveThrottle,vehicle);
             unit.prepareRatio();
             unit.effectivePedal = unit.centrifugal == null ? clutchPedal : Math.max(clutchPedal,
@@ -744,13 +779,16 @@ public final class PowertrainSystem implements PowertrainControlPort {
         turboCombustionGain=1;scPressure=0;scGain=1;scObservation="not equipped";
         if (units.length == 0) { rpm = actualThrottle = clutchTorque = combustionTorque = activeRatio = turboAngularVelocity = limiterCutFraction = 0; limiterType="HARD"; turboPressurePSI=turboPressureTargetPSI=turboSignedCurvePSI=Float.NaN; running = limiting = false; gearName = "N"; turboObservation = "no turbo observer"; return; }
         Unit first = units[0];
+        drivingShiftDisplay = first.shiftController == null ? "" : first.shiftController.sport()
+                ? (first.shiftController.atShifting() ? "S · Shifting" : first.shiftController.holding() ? "S · Hold" : "S")
+                : (first.shiftController.atShifting() ? "M · Shifting" : first.shiftController.clutchAssist() ? "M · Auto clutch" : "M");
         scPressure=(float)superchargerPressurePSI(0);scGain=(float)superchargerAppliedCombustionGain(0);scObservation=superchargerDiagnostic(0);
         clutchNominalCapacity=(float)first.effectiveDryCapacity;
         clutchCapacitySource=first.hydraulic!=null?"fluid":first.centrifugal!=null?"centrifugal":first.authoredDryCapacity?"authored":first.effectiveDryCapacity>first.nominalDryCapacity?"boost reserve default":"NA reserve default";
         double output=0,tread=0;
         for(int i=0;i<first.wheels.length;i++) {
             WheelLink w=first.wheels[i];double omega=vehicle.wheels.getAngularVelocity(w.wheelIndex());
-            double map=first.split!=null?first.couplingRatio*first.primaryMap[i]:w.ratio()*w.share();
+            double map=first.outputMap(i);
             output+=map*omega;
             tread=Math.max(tread,Math.abs(omega)*vehicle.wheels.tireRadius[w.wheelIndex()]);
         }
@@ -778,7 +816,8 @@ public final class PowertrainSystem implements PowertrainControlPort {
         limiting = first.engine.limiterActive;
         limiterCutFraction=(float)first.engine.limiterCutFraction;
         limiterType=first.parameters.limiterMode().name();
-        gearName = first.dct != null && first.dct.externalControl() ? "EXT" : first.gearbox.label();
+        gearName = first.dct != null && first.dct.externalControl() ? "EXT"
+                : first.shiftPolicyApplied ? first.shiftController.displayedGear() : first.gearbox.label();
         turboAngularVelocity = (float)turboObservedAngularVelocity(0);
         turboPressureTargetPSI = (float)turboObservedPressureTargetPSI(0);
         turboPressurePSI = (float)turboObservedPressurePSI(0);
@@ -797,6 +836,9 @@ public final class PowertrainSystem implements PowertrainControlPort {
             }
             else if (unit.turboObserver==null) NaturallyAspiratedEngineSolver.reset(unit.engine, unit.parameters);
             else unit.turboObserver.reset(0);
+            if (unit.shiftController != null) unit.shiftController.reset();
+            unit.shiftControllerActive = unit.shiftPolicyApplied = false;
+            unit.lockupOverride = Double.NaN;
             unit.gearbox.reset(); unit.resetRanges(); unit.clutch.reset(); unit.resetDualClutch(); unit.transmittedTorque = 0; unit.failed = false;
             unit.externalControls = unit.externalGear = false;
             unit.commandThrottle = unit.commandPedal = unit.effectiveThrottle = 0;
@@ -811,7 +853,7 @@ public final class PowertrainSystem implements PowertrainControlPort {
         consumedUp = event(vehicle.electrics.get(upId)); consumedDown = event(vehicle.electrics.get(downId));
         publish();
     }
-    public void clear() { releaseTurboObservers(); pending.clear(); pendingTurbo.clear(); pendingSupercharger.clear(); inputDevices = List.of(); units = new Unit[0]; configurationDiagnostics = List.of(); diagnostic = "no powertrain data"; reset(); }
+    public void clear() { vehicleController = Map.of(); drivingShiftDisplay = ""; releaseTurboObservers(); pending.clear(); pendingTurbo.clear(); pendingSupercharger.clear(); inputDevices = List.of(); units = new Unit[0]; configurationDiagnostics = List.of(); diagnostic = "no powertrain data"; reset(); }
     public String diagnostic() { return diagnostic; }
     public List<String> configurationDiagnostics() { return configurationDiagnostics; }
     /** Resolved setup declarations for local configuration inspection; never live mechanical state. */
@@ -864,6 +906,11 @@ public final class PowertrainSystem implements PowertrainControlPort {
         return 1-u.effectivePedal;
     }
     public String debugCurrentGearName() { return gearName; }
+    public String drivingShiftDisplay() { return drivingShiftDisplay; }
+    public boolean defaultSportMode() {
+        return units.length > 0 && units[0].shiftController != null
+                && units[0].shiftController.defaultsToSport();
+    }
     public float debugActiveRatio() { return activeRatio; }
     /** Downstream gearing on the first driven wheel path, excluding differential torque share. */
     public float debugFinalDriveRatio() { return units.length == 0 ? 0 : (float) units[0].wheels[0].ratio(); }
@@ -898,6 +945,9 @@ public final class PowertrainSystem implements PowertrainControlPort {
         final NaturallyAspiratedEngineSolver.Parameters parameters;
         ProjectTurboPreparedDriver.SupplyMode effectiveSupplyMode=ProjectTurboPreparedDriver.SupplyMode.REQUEST;
         final ManualGearboxSolver gearbox;
+        final DrivingShiftController shiftController;
+        boolean shiftControllerActive, shiftPolicyApplied;
+        final double[] rollingSpeed = new double[1];
         final CentrifugalClutchPolicy centrifugal;
         float effectivePedal;
         final CvtRatioSelector cvt;
@@ -909,7 +959,7 @@ public final class PowertrainSystem implements PowertrainControlPort {
         HydrodynamicCouplingSolver.Parameters boostedHydraulic;
         final MixedPassiveCouplingSolver.Workspace hydraulicJoint = new MixedPassiveCouplingSolver.Workspace();
         final HydrodynamicCouplingSolver.Result hydraulicResult = new HydrodynamicCouplingSolver.Result();
-        double lockupCommand;
+        double lockupCommand, lockupOverride = Double.NaN;
         final DualClutchSelector dct;
         final double dctCapacity, dctStiffness, dctDamping;
         final JointCouplingSolver.Workspace joint = new JointCouplingSolver.Workspace();
@@ -981,7 +1031,10 @@ public final class PowertrainSystem implements PowertrainControlPort {
         double splitCommand;
         boolean failed;
         float transmittedTorque;
-        double selectedRatio() { return gearbox.ratio() * (cvt == null ? 1 : cvt.ratio()); }
+        double selectedRatio() {
+            if (cvt != null) return gearbox.ratio() * cvt.ratio();
+            return shiftPolicyApplied ? shiftController.ratio() : gearbox.ratio();
+        }
         boolean usesHydraulicDryNetwork() { return hydraulic!=null && hydraulicDryChannels.length>0
                 && (hydraulicDryChannels.length>1 || branchCarrier!=null); }
         int hydraulicLockCount() {
@@ -999,12 +1052,41 @@ public final class PowertrainSystem implements PowertrainControlPort {
             rangePrefix[0] = 1;
             for (int i = 0; i < ranges.length; i++) rangePrefix[i + 1] = rangePrefix[i] * ranges[i].ratio();
         }
+        double outputMap(int index) {
+            WheelLink wheel = wheels[index];
+            return split == null ? wheel.ratio() * wheel.share() : couplingRatio * primaryMap[index];
+        }
+
+        void stepDrivingShift(SoftBodyVehicle vehicle, float dt, double mode, boolean autoClutch,
+                              boolean revMatch, boolean lift, long up, long down, float throttle, float pedal, float brake) {
+            double output = 0, outputPerMps = 0, wheelSpin = 0;
+            for (int i = 0; i < wheels.length; i++) {
+                int wheel = wheels[i].wheelIndex();
+                double omega = vehicle.wheels.sampleAngularVelocity(wheel, rollingSpeed);
+                double map = hydraulic == null ? outputMap(i) : hydraulicOutputMap(this, i);
+                output += map * omega;
+                double radius = vehicle.wheels.tireRadius[wheel];
+                double ground = Double.isFinite(rollingSpeed[0]) ? rollingSpeed[0] : vehicle.horizontalSpeedMps();
+                if (map != 0) {
+                    // With no usable driven tire radius there is no reliable speed band.
+                    outputPerMps += radius > 0 ? Math.abs(map) / radius : Double.NaN;
+                }
+                wheelSpin = Math.max(wheelSpin, Math.abs(omega) * radius - ground);
+            }
+            updateRangePrefix();
+            double outputScale = rangePrefix[ranges.length] * 30 / Math.PI;
+            shiftControllerActive = true;
+            shiftController.step(dt, mode, autoClutch, revMatch, lift, up, down, throttle, pedal, brake,
+                    engine.running, engine.angularVelocity * 30 / Math.PI, output * outputScale,
+                    vehicle.horizontalSpeedMps(), outputPerMps * Math.abs(outputScale), vehicle.sideslipRadians(), wheelSpin);
+        }
+
         void updateCvt(float dt, double throttle, SoftBodyVehicle vehicle) {
             if (cvt == null || !cvtAutomatic) return;
             updateRangePrefix();
             double outputSpeed = 0;
             for (int i = 0; i < wheels.length; i++) {
-                double map = split == null ? wheels[i].ratio()*wheels[i].share() : couplingRatio*primaryMap[i];
+                double map = outputMap(i);
                 outputSpeed += map*vehicle.wheels.predictDriveAngularVelocity(wheels[i].wheelIndex(),dt);
             }
             if (Double.isFinite(outputSpeed)) cvt.targetRpm(outputSpeed*rangePrefix[ranges.length],throttle,cvtLowRpm,cvtHighRpm,dt);
@@ -1025,7 +1107,7 @@ public final class PowertrainSystem implements PowertrainControlPort {
             java.util.Arrays.fill(joint.torque,0); java.util.Arrays.fill(jointStiffness,0);
             java.util.Arrays.fill(dctGeneration,-1); dctRangeProduct = Double.NaN;
         }
-        Unit(Drive drive, SoftBodyVehicle vehicle, List<String> diagnostics) {
+        Unit(Drive drive, SoftBodyVehicle vehicle, List<String> diagnostics, Map<String, Object> controller) {
             name = drive.engine().name();
             Map<String,Object> p = drive.engine().parameters();
             double idle = number(p, "idleRPM", 0), max = number(p, "maxRPM", 0);
@@ -1054,7 +1136,15 @@ public final class PowertrainSystem implements PowertrainControlPort {
             double[] values = new double[ratios.size()];
             for (int i = 0; i < values.length; i++) values[i] = ((Number) ratios.get(i)).doubleValue();
             gearbox = new ManualGearboxSolver(values);
-            dct = "dctGearbox".equals(drive.gearbox().type()) ? new DualClutchSelector(values,number(drive.gearbox().parameters(),"tawamiClutchTime",.05)) : null;
+            DrivingShiftController.Kind kind = switch (drive.gearbox().type()) {
+                case "manualGearbox", "sequentialGearbox" -> "frictionClutch".equals(drive.clutch().type())
+                        ? DrivingShiftController.Kind.MANUAL : null;
+                case "automaticGearbox" -> DrivingShiftController.Kind.AT;
+                case "dctGearbox" -> DrivingShiftController.Kind.DCT;
+                default -> null;
+            };
+            shiftController = kind == null ? null : new DrivingShiftController(kind, gearbox, idle, max, controller, gearboxParameters);
+            dct = kind == DrivingShiftController.Kind.DCT ? new DualClutchSelector(values, shiftController.dctTime()) : null;
             ranges = new RangeBoxSolver[drive.ranges().size()];
             rangePrefix = new double[ranges.length + 1];
             for (int i = 0; i < ranges.length; i++) {

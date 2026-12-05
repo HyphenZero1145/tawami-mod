@@ -69,6 +69,13 @@ public final class TawamiConfig {
         public KeyBinding starter;
         public KeyBinding shiftUp;
         public KeyBinding shiftDown;
+        public KeyBinding shiftModeToggle;
+        public KeyBinding autoClutchToggle;
+        /** Null uses the transmission's default mode. */
+        public Boolean sportMode;
+        public Boolean autoClutch;
+        public Boolean autoRevMatch;
+        public Boolean autoUpshiftLift;
         public KeyBinding rangeBoxToggle;
         public KeyBinding resetVehicle;
 
@@ -88,6 +95,8 @@ public final class TawamiConfig {
             defaults.starter = new KeyBinding("key.keyboard.v");
             defaults.shiftUp = new KeyBinding("key.keyboard.x");
             defaults.shiftDown = new KeyBinding("key.keyboard.z");
+            defaults.shiftModeToggle = new KeyBinding("key.keyboard.m");
+            defaults.autoClutchToggle = new KeyBinding("key.keyboard.n");
             defaults.rangeBoxToggle = new KeyBinding("key.keyboard.b");
             defaults.resetVehicle = new KeyBinding("key.keyboard.g");
             return defaults;

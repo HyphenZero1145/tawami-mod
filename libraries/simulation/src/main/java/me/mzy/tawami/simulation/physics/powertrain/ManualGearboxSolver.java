@@ -25,9 +25,14 @@ public final class ManualGearboxSolver {
         reset();
     }
     public void shift(long steps) {
+        gear = shiftedIndex(gear, steps);
+    }
+
+    int shiftedIndex(int from, long steps) {
         // Bound before addition, including very large input event counts.
-        if (steps > 0) gear += (int) Math.min(steps, ratios.length - 1L - gear);
-        else if (steps < 0) gear -= (int) Math.min(steps == Long.MIN_VALUE ? Long.MAX_VALUE : -steps, gear);
+        if (steps > 0) return from + (int) Math.min(steps, ratios.length - 1L - from);
+        if (steps < 0) return from - (int) Math.min(steps == Long.MIN_VALUE ? Long.MAX_VALUE : -steps, from);
+        return from;
     }
     public double ratio() { return ratios[gear]; }
     /** Select an authored table index, without controller timing or synchronizer behavior. */
@@ -42,8 +47,12 @@ public final class ManualGearboxSolver {
         return ratios[authoredIndex];
     }
     public int index() { return gear; }
-    public String label() {
-        return labels[gear];
+    int forwardGearNumber(int index) {
+        return Integer.parseInt(labels[index]);
     }
+    public String label() {
+        return labelAt(gear);
+    }
+    String labelAt(int index) { return labels[index]; }
     public void reset() { gear = neutral; }
 }

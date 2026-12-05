@@ -304,12 +304,12 @@ public final class BaselinePowertrainCompiler {
             if (!drive.ranges().isEmpty()) diagnostics.add(drive.engine().name()
                     + ": Tawami rangeBox [high,low], initial high; explicit physics-thread setRange command, electricsName controller not integrated");
             if ("sequentialGearbox".equals(drive.gearbox().type())) diagnostics.add(drive.gearbox().name()
-                    + ": sequential mechanical selection with explicit clutch input; automatic clutch/ignition cut/shifting dynamics not modeled");
+                    + ": sequential mechanical ratios; driver controls can use the manual shift assists with a friction clutch");
             if ("dctGearbox".equals(drive.gearbox().type())) diagnostics.add(drive.gearbox().name()
-                    + ": Tawami explicit sequential DCT selection, alternating channels and linear handoff (tawamiClutchTime default 0.05s);"
-                    + " Kelvin/plastic joint model, additionalEngineInertia added at crank; PRND/park/automatic shift controller not implemented");
+                    + ": Tawami DCT with alternating channels and linear handoff; sport automatic or explicit driver selection;"
+                    + " Kelvin/plastic joint model, additionalEngineInertia added at crank");
             if ("automaticGearbox".equals(drive.gearbox().type())) diagnostics.add(drive.gearbox().name()
-                    + ": automatic gearbox mechanical ratios with explicit shift commands; PRND/park/automatic shift scheduling and shifting losses not modeled");
+                    + ": automatic gearbox with sport automatic or explicit driver selection and simplified shift torque reduction");
             if ("cvtGearbox".equals(drive.gearbox().type())) diagnostics.add(drive.gearbox().name()
                     + ": Tawami ideal CVT; own RPM target defaults idle/max engine RPM, ratio slew defaults one authored interval/second;"
                     + " tawamiCvtAutomatic=false enables explicit ratio command; absent direction ratios use [N,D], no inferred reverse");
@@ -317,7 +317,7 @@ public final class BaselinePowertrainCompiler {
                     + ": Tawami squared-RPM normal-force engagement, explicit start/end thresholds; additionalEngineInertia added at crank; thermal/wear fields not modeled");
             if ("torqueConverter".equals(drive.clutch().type())) diagnostics.add(drive.clutch().name()
                     + ": Tawami passive hydraulic surrogate with documented capacity calibration; distinct pump/turbine/stator moments;"
-                    + " lockup defaults off, explicit setConverterLockup command; neutral input unloaded (no independent turbine rotor);"
+                    + " driver AT lockup uses turbine speed; explicit setConverterLockup can override; neutral input unloaded (no independent turbine rotor);"
                     + " stator housing moment tracked but body mounting not modeled without a dedicated mount contract");
             if (drive.center() != null && !DifferentialLockPolicy.applies(drive.center().device().parameters())) {
                 String mode=differentialMode(drive.center().device());

@@ -17,7 +17,7 @@ solves. Velocity Jacobians and their negative transpose route wheel/mount torque
 Supported manual/sequential/DCT and hydraulic paths use shared passive kernels;
 ideal ratios/open splits compile to maps. Supported central/leaf locks, LSD,
 power-law viscous and splitshaft combinations have explicit admission limits.
-Automatic PRND/park scheduling, pneumatic compressors/reservoirs/air brakes and
+Park/PRND selector scheduling, pneumatic compressors/reservoirs/air brakes and
 unaccepted multi-channel hydraulic LSD/viscous combinations are not complete.
 Hydraulic stator housing torque is not fully applied to the body in every path.
 
@@ -41,6 +41,37 @@ capacities use a maintainer-selected 1.5 reserve on the NA peak, optionally time
 the admitted induction gain envelope. This is not a native default or safety
 certification. Explicit zero lockup stays zero; hydraulic coefficients are not
 multiplied by this dry-capacity policy.
+
+### Driver shift control
+
+AT and DCT start in sport automatic selection, and friction-clutch manual and
+sequential gearboxes start in manual selection. Select a forward gear from N
+with the existing upshift key. S bases its shift points on each gear's
+theoretical top speed from engine `maxRPM`, the driven wheels' JBeam tire
+radii and the total driveline ratio. Throttle raises the upshift point from
+60 to 90% of that speed. Coasting pauses upshifts. For each gear the unbraked
+downshift point is five percentage points below its upshift point. Braking
+pauses upshifts and raises the downshift point up to 95%, allowing the gearbox
+to skip gears on a downshift. The pedals use a 5% dead zone and a 150 ms
+scheduling ramp. A short shift interval limits repeated shifts. Sideslip and
+wheelspin pause automatic selection, and actual shaft speed guards against
+overrevving.
+M keeps driver selection. DCT executes clutch handoff and torque management
+in either mode. AT blends the effective ratio during a shift, reduces throttle
+during upshifts and progressively locks the converter in steady driving.
+Manual assists can operate the clutch, blip for a downshift and reduce throttle
+on an upshift.
+
+In the Fabric client, M toggles S/M and N toggles the clutch assist used in M.
+The optional config keys under `input` are `shiftModeToggle`,
+`autoClutchToggle`, `sportMode`, `autoClutch`, `autoRevMatch`, and
+`autoUpshiftLift`. The last three default to on, on and off respectively.
+`/tawami transmission` provides `sport`, `manual`, `clutch <true|false>`,
+`rev-match <true|false>` and `upshift-lift <true|false>` for the driven vehicle.
+S always supplies clutch control on a friction-clutch manual, subject to pedal
+override. Global fallback parameters live in `DrivingShiftController`. Existing
+JBeam `vehicleController` fields can supply shift timing, launch RPM,
+clutch rates, throttle reduction and rev-match throttle.
 
 ## Turbo
 

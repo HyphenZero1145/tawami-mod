@@ -207,6 +207,12 @@ public class WheelContainer {
      * opposite sides of the vehicle report the same sign while rolling forward.
      */
     public float getAngularVelocity(int wheelIdx) {
+        return sampleAngularVelocity(wheelIdx, null);
+    }
+
+    /** Optionally returns the hub centre's absolute ground speed along the wheel's rolling direction. */
+    public float sampleAngularVelocity(int wheelIdx, double[] rollingSpeedOut) {
+        if (rollingSpeedOut != null) rollingSpeedOut[0] = Double.NaN;
         if (wheelIdx < 0 || wheelIdx >= count) return 0.0f;
 
         NodeContainer nodes = vehicle.nodes;
@@ -245,6 +251,11 @@ public class WheelContainer {
         if (totalMass < 1e-9) return 0.0f;
         cx /= totalMass; cy /= totalMass; cz /= totalMass;
         cvx /= totalMass; cvy /= totalMass; cvz /= totalMass;
+
+        if (rollingSpeedOut != null) {
+            double horizontalAxis = Math.hypot(ax, az);
+            if (horizontalAxis > 1e-9) rollingSpeedOut[0] = Math.abs((az * cvx - ax * cvz) / horizontalAxis);
+        }
 
         double angularMomentum = 0.0;
         double inertia = 0.0;
