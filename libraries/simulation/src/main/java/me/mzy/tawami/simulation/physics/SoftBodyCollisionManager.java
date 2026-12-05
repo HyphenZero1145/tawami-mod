@@ -30,6 +30,7 @@ public class SoftBodyCollisionManager {
     public final int[] contactTriA = new int[MAX_CONTACTS];
     public final int[] contactTriB = new int[MAX_CONTACTS];
     public final int[] contactTriC = new int[MAX_CONTACTS];
+    final float[] contactThickness = new float[MAX_CONTACTS];
     /** Side retained only until separation or the next contact-list rebuild. */
     private final byte[] contactSide = new byte[MAX_CONTACTS];
     private final long[] sideNodeResetRevision = new long[MAX_CONTACTS];
@@ -58,12 +59,21 @@ public class SoftBodyCollisionManager {
     /** Bit {@code n} means that this node is already used by normal batch {@code n}. */
     public final int[] nodeUsedBatchMask = new int[MAX_GLOBAL_NODES];
 
+    public SoftBodyCollisionManager() {
+        Arrays.fill(contactThickness, CollisionPipeline.SOFT_CONTACT_THICKNESS);
+    }
+
     public void clearContacts() {
         delayedCandidateGeneration++;
         contactCount.set(0);
     }
 
     public boolean addContact(SoftBodyVehicle nodeVeh, int nodeId, SoftBodyVehicle triVeh, int nA, int nB, int nC) {
+        return addContact(nodeVeh, nodeId, triVeh, nA, nB, nC, CollisionPipeline.SOFT_CONTACT_THICKNESS);
+    }
+
+    boolean addContact(SoftBodyVehicle nodeVeh, int nodeId, SoftBodyVehicle triVeh,
+                       int nA, int nB, int nC, float thickness) {
         // 多线程通过一条原子指令抢占数组索引，无锁等待
         int idx = contactCount.getAndIncrement();
 
@@ -78,6 +88,7 @@ public class SoftBodyCollisionManager {
         contactTriA[idx] = nA;
         contactTriB[idx] = nB;
         contactTriC[idx] = nC;
+        contactThickness[idx] = thickness;
         contactSide[idx] = 0;
         separationSlack[idx] = 0.0f;
         return true;
@@ -95,6 +106,7 @@ public class SoftBodyCollisionManager {
         System.arraycopy(source.triangleA, 0, contactTriA, base, stored);
         System.arraycopy(source.triangleB, 0, contactTriB, base, stored);
         System.arraycopy(source.triangleC, 0, contactTriC, base, stored);
+        System.arraycopy(source.thicknesses, 0, contactThickness, base, stored);
         Arrays.fill(contactSide, base, base + stored, (byte) 0);
         Arrays.fill(separationSlack, base, base + stored, 0.0f);
         contactCount.set(base + stored);

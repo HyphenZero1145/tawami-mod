@@ -87,6 +87,7 @@ public class SoftBodyVehicle {
 
     public boolean[] nodeInPartMatrix;
     public int matrixPartStride;
+    SelfContactClearance selfContactClearance = SelfContactClearance.EMPTY;
 
     /** Adaptive damper controllers parsed during assembly; registered by {@link #finalizePhysicsSetup()}. */
     private List<AdaptiveDamperSpec> adaptiveDamperSpecs = List.of();
@@ -657,6 +658,7 @@ public class SoftBodyVehicle {
                 nodeInPartMatrix[triangles.node3[i] * matrixPartStride + part] = true;
             }
         }
+        selfContactClearance = SelfContactClearance.fromAssembly(this);
 
         limitConstraintStiffnessAndDamping(PhysicsWorld.invPhysicsDT, 0.90f);
 
@@ -665,6 +667,12 @@ public class SoftBodyVehicle {
         adaptiveDampers.applyDefaultModes();
         configureNormalBeamExecution(VehicleInternalForceSolver.requestedNormalBeamMode(),
                 Integer.getInteger("tawami.internalForceSimdWidth", 4));
+    }
+
+    boolean excludesSelfContact(int node, int a, int b, int c, int trianglePart) {
+        return node == a || node == b || node == c
+                || (trianglePart >= 0 && trianglePart < matrixPartStride && nodeInPartMatrix != null
+                && nodeInPartMatrix[node * matrixPartStride + trianglePart]);
     }
 
     /** Experiment selector; called at assembly or by offline acceptance fixtures. */
@@ -992,6 +1000,7 @@ public class SoftBodyVehicle {
      * Clear all physics container data and reset simulation world
      */
     public void clear() {
+        selfContactClearance = SelfContactClearance.EMPTY;
         collisionResetRevision++;
         beamGraph = null;
         normalBeamPacketPlan = null;

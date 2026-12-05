@@ -335,7 +335,8 @@ public final class CollisionPipeline {
                 - batch.weightB[id] * (tn.posY[b] - tn.posY[a]) - batch.weightC[id] * (tn.posY[c] - tn.posY[a]);
         float pz = (float) (point.entityZ - triangle.entityZ) + pn.posZ[p] - tn.posZ[a]
                 - batch.weightB[id] * (tn.posZ[b] - tn.posZ[a]) - batch.weightC[id] * (tn.posZ[c] - tn.posZ[a]);
-        return SOFT_CONTACT_THICKNESS - (px * batch.nx[id] + py * batch.ny[id] + pz * batch.nz[id]);
+        float thickness = batch.swept[id] ? SOFT_CONTACT_THICKNESS : collisionManager.contactThickness[id];
+        return thickness - (px * batch.nx[id] + py * batch.ny[id] + pz * batch.nz[id]);
     }
 
     private static long packNarrowResult(int result) {
@@ -360,8 +361,6 @@ public final class CollisionPipeline {
 
     private int resolveSingleContact(int contactId, float dt, SoftContactResults output,
                                       CollisionGeometrySnapshot snapshot, DelayedContactBatch delayed) {
-        final float THICKNESS = SOFT_CONTACT_THICKNESS;
-
         SoftBodyVehicle nVeh = collisionManager.contactNodeVeh[contactId];
         int nHit = collisionManager.contactNodeId[contactId];
 
@@ -447,7 +446,7 @@ public final class CollisionPipeline {
         boolean crossedChosenSide = prevSignedVolume * pushDir > 0.0f
                 && currentSignedVolume * pushDir <= 0.0f;
 
-        float queryThickness = delayed == null ? THICKNESS : THICKNESS + 0.005f;
+        float queryThickness = delayed == null ? SOFT_CONTACT_THICKNESS : SOFT_CONTACT_THICKNESS + 0.005f;
         float minX = Math.min(ax, Math.min(bx, cx)) - queryThickness;
         float maxX = Math.max(ax, Math.max(bx, cx)) + queryThickness;
         float minY = Math.min(ay, Math.min(by, cy)) - queryThickness;
@@ -483,8 +482,10 @@ public final class CollisionPipeline {
         float distCurr = apx * nx + apy * ny + apz * nz;
 
         float signedDist = distCurr * pushDir;
-        float penetration = THICKNESS - signedDist;
-        if (penetration <= 0.0f && (delayed == null || signedDist > queryThickness)) {
+        // A proven crossing still returns the point to the full clearance on its original side.
+        float thickness = sweptHitTime >= 0.0f ? SOFT_CONTACT_THICKNESS : collisionManager.contactThickness[contactId];
+        float penetration = thickness - signedDist;
+        if (penetration <= 0.0f && (delayed == null || signedDist > thickness + 0.005f)) {
             recordGeometricSeparation(contactId, apx, apy, apz, abx, aby, abz, acx, acy, acz);
             return 1;
         }
@@ -777,14 +778,10 @@ public final class CollisionPipeline {
                             productivePair = true;
                             buffer.rawHits++;
 
-                            if (self) {
-                                if (node == nA || node == nB || node == nC) continue;
-                                if (trianglePart >= 0 && trianglePart < triangleVehicle.matrixPartStride
-                                        && triangleVehicle.nodeInPartMatrix != null
-                                        && triangleVehicle.nodeInPartMatrix[
-                                        node * triangleVehicle.matrixPartStride + trianglePart]) continue;
-                            }
-                            buffer.add(nodeVehicle, node, triangleVehicle, nA, nB, nC);
+                            if (self && triangleVehicle.excludesSelfContact(node, nA, nB, nC, trianglePart)) continue;
+                            float thickness = self ? triangleVehicle.selfContactClearance.thickness(triangle, node)
+                                    : SOFT_CONTACT_THICKNESS;
+                            buffer.add(nodeVehicle, node, triangleVehicle, nA, nB, nC, thickness);
                         }
                     }
                     if (productivePair) buffer.chunkPairProductive++;

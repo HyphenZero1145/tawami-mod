@@ -242,6 +242,68 @@ class CollisionChunkIndexTest {
     }
 
     @Test
+    void assembledClearanceLetsAdjacentPartsRestAndStillResistsCompression() {
+        SoftBodyVehicle vehicle = assembledSelfCollisionVehicle(0.020f);
+        refit(vehicle);
+        SoftBodyCollisionManager manager = new SoftBodyCollisionManager();
+        CollisionPipeline pipeline = new CollisionPipeline(new VoxelSnapshot(), manager);
+        pipeline.generateChunkCollisionCandidates(vehicle, List.of(vehicle));
+
+        assertEquals(1, manager.contactCount.get());
+        assertEquals(0.018f, manager.contactThickness[0], 1.0e-6f);
+        pipeline.solveSoftBodyContacts(List.of(vehicle), 0.0005f);
+        assertEquals(0.020f, vehicle.nodes.posX[3], 1.0e-6f);
+
+        vehicle.nodes.posX[3] = 0.010f;
+        pipeline.solveSoftBodyContacts(List.of(vehicle), 0.0005f);
+        assertEquals(0.018f, separationX(vehicle), 1.0e-6f);
+    }
+
+    @Test
+    void assembledClearanceStillAllowsFullSweptResponse() {
+        SoftBodyVehicle vehicle = assembledSelfCollisionVehicle(0.020f);
+        vehicle.nodes.prevPosX[3] = 1.0f;
+        vehicle.nodes.posX[3] = -1.0f;
+        refit(vehicle);
+        SoftBodyCollisionManager manager = new SoftBodyCollisionManager();
+        CollisionPipeline pipeline = new CollisionPipeline(new VoxelSnapshot(), manager);
+        pipeline.generateChunkCollisionCandidates(vehicle, List.of(vehicle));
+
+        assertEquals(1, manager.contactCount.get());
+        assertEquals(0.018f, manager.contactThickness[0], 1.0e-6f);
+        pipeline.solveSoftBodyContacts(List.of(vehicle), 0.0005f);
+        assertEquals(1, manager.sweptResolvedCount.get());
+        assertEquals(CollisionPipeline.SOFT_CONTACT_THICKNESS, separationX(vehicle), 1.0e-6f);
+    }
+
+    @Test
+    void nodesFarApartAtAssemblyKeepFullContactThicknessWhenTheyApproach() {
+        SoftBodyVehicle vehicle = assembledSelfCollisionVehicle(0.10f);
+        vehicle.nodes.posX[3] = 0.020f;
+        refit(vehicle);
+        SoftBodyCollisionManager manager = new SoftBodyCollisionManager();
+        CollisionPipeline pipeline = new CollisionPipeline(new VoxelSnapshot(), manager);
+        pipeline.generateChunkCollisionCandidates(vehicle, List.of(vehicle));
+
+        assertEquals(1, manager.contactCount.get());
+        pipeline.solveSoftBodyContacts(List.of(vehicle), 0.0005f);
+        assertEquals(CollisionPipeline.SOFT_CONTACT_THICKNESS, separationX(vehicle), 1.0e-6f);
+    }
+
+    private static SoftBodyVehicle assembledSelfCollisionVehicle(float gap) {
+        SoftBodyVehicle vehicle = selfCollisionVehicle(-1, -1);
+        setNode(vehicle, 3, gap, 0.25f, 0.25f, true);
+        for (int node = 0; node < vehicle.nodes.count; node++) vehicle.nodes.mass[node] = 1.0f;
+        vehicle.finalizePhysicsSetup();
+        return vehicle;
+    }
+
+    private static float separationX(SoftBodyVehicle vehicle) {
+        return vehicle.nodes.posX[3]
+                - (0.50f * vehicle.nodes.posX[0] + 0.25f * vehicle.nodes.posX[1] + 0.25f * vehicle.nodes.posX[2]);
+    }
+
+    @Test
     void unknownMatchingPartIdsRemainConservative() {
         SoftBodyVehicle vehicle = selfCollisionVehicle(-1, -1);
         refit(vehicle);

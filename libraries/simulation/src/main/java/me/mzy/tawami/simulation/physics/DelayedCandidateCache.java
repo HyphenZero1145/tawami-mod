@@ -20,6 +20,7 @@ final class DelayedCandidateCache {
     private final int[] pointIds = new int[CAPACITY];
     private final int[] triangleA = new int[CAPACITY], triangleB = new int[CAPACITY], triangleC = new int[CAPACITY];
     private final float[] sides = new float[CAPACITY];
+    private final float[] thicknesses = new float[CAPACITY];
     private final long[] pointRevisions = new long[CAPACITY], triangleRevisions = new long[CAPACITY];
     private int capturedCount;
 
@@ -56,6 +57,7 @@ final class DelayedCandidateCache {
             pointIds[target] = p;
             triangleA[target] = a; triangleB[target] = b; triangleC[target] = c;
             sides[target] = batch.side[id];
+            thicknesses[target] = manager.contactThickness[id];
             pointRevisions[target] = batch.pointRevision[id];
             triangleRevisions[target] = batch.triangleRevision[id];
         }
@@ -85,7 +87,7 @@ final class DelayedCandidateCache {
             if (!point.nodes.collision[p] || (point == triangle && !point.nodes.selfCollision[p])
                     || !hasEligibleFace(triangle, a, b, c)) continue;
             long contactKey = key(point, p, triangle, a, b, c);
-            if (!manager.addContact(point, p, triangle, a, b, c)) {
+            if (!manager.addContact(point, p, triangle, a, b, c, thicknesses[id])) {
                 dropped++;
                 continue;
             }
@@ -117,7 +119,7 @@ final class DelayedCandidateCache {
                 remainingSeedCount[slot]--;
                 continue;
             }
-            if (manager.addContact(point, p, triangle, a, b, c)) generated++;
+            if (manager.addContact(point, p, triangle, a, b, c, source.thicknesses[id])) generated++;
             else dropped++;
         }
     }

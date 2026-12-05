@@ -13,6 +13,7 @@ final class CollisionCandidateBuffer {
     int[] triangleA = new int[INITIAL_CAPACITY];
     int[] triangleB = new int[INITIAL_CAPACITY];
     int[] triangleC = new int[INITIAL_CAPACITY];
+    float[] thicknesses = new float[INITIAL_CAPACITY];
     int count;
     int dropped;
     int rawHits;
@@ -34,6 +35,11 @@ final class CollisionCandidateBuffer {
 
     boolean add(SoftBodyVehicle nodeVehicle, int nodeId,
                 SoftBodyVehicle triangleVehicle, int nA, int nB, int nC) {
+        return add(nodeVehicle, nodeId, triangleVehicle, nA, nB, nC, CollisionPipeline.SOFT_CONTACT_THICKNESS);
+    }
+
+    boolean add(SoftBodyVehicle nodeVehicle, int nodeId,
+                SoftBodyVehicle triangleVehicle, int nA, int nB, int nC, float thickness) {
         if (count >= SoftBodyCollisionManager.MAX_CONTACTS) {
             dropped++;
             return false;
@@ -45,6 +51,7 @@ final class CollisionCandidateBuffer {
         triangleA[count] = nA;
         triangleB[count] = nB;
         triangleC[count] = nC;
+        thicknesses[count] = thickness;
         count++;
         return true;
     }
@@ -59,5 +66,6 @@ final class CollisionCandidateBuffer {
         triangleA = Arrays.copyOf(triangleA, capacity);
         triangleB = Arrays.copyOf(triangleB, capacity);
         triangleC = Arrays.copyOf(triangleC, capacity);
+        thicknesses = Arrays.copyOf(thicknesses, capacity);
     }
 }
