@@ -131,26 +131,92 @@ final class CollisionChunkIndex {
         meshletReferenceSpan = buildMeshletReferenceSpans();
     }
 
+    // A crash can reverse a node's velocity while the candidate list is cached.
+    // Keep the original bounds and traversal order for both vehicles in reach.
+    private double minX, minY, minZ, maxX, maxY, maxZ;
+    private boolean isolated;
+
+    static void selectIsolatedVehicles(List<SoftBodyVehicle> vehicles, double dt) {
+        for (SoftBodyVehicle car : vehicles) {
+            car.collisionChunks.isolated = true;
+            if (vehicles.size() > 1) car.collisionChunks.measureWorldSweep(dt);
+        }
+        for (int i = 0; i < vehicles.size(); i++) {
+            CollisionChunkIndex a = vehicles.get(i).collisionChunks;
+            for (int j = 0; j < i; j++) {
+                CollisionChunkIndex b = vehicles.get(j).collisionChunks;
+                if (overlaps(a.minX, a.minY, a.minZ, a.maxX, a.maxY, a.maxZ,
+                        b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ)) {
+                    a.isolated = b.isolated = false;
+                }
+            }
+        }
+    }
+
+    boolean isolated() { return isolated; }
+
+    private void measureWorldSweep(double dt) {
+        NodeContainer n = vehicle.nodes;
+        minX = minY = minZ = Double.POSITIVE_INFINITY;
+        maxX = maxY = maxZ = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < n.count; i++) {
+            double x = vehicle.entityX + n.posX[i];
+            double prevX = vehicle.entityX + n.prevPosX[i], nextX = x + n.velX[i] * dt;
+            minX = Math.min(minX, Math.min(prevX, Math.min(x, nextX)));
+            maxX = Math.max(maxX, Math.max(prevX, Math.max(x, nextX)));
+            double y = vehicle.entityY + n.posY[i];
+            double prevY = vehicle.entityY + n.prevPosY[i], nextY = y + n.velY[i] * dt;
+            minY = Math.min(minY, Math.min(prevY, Math.min(y, nextY)));
+            maxY = Math.max(maxY, Math.max(prevY, Math.max(y, nextY)));
+            double z = vehicle.entityZ + n.posZ[i];
+            double prevZ = vehicle.entityZ + n.prevPosZ[i], nextZ = z + n.velZ[i] * dt;
+            minZ = Math.min(minZ, Math.min(prevZ, Math.min(z, nextZ)));
+            maxZ = Math.max(maxZ, Math.max(prevZ, Math.max(z, nextZ)));
+        }
+        double margin = CollisionPipeline.SOFT_BROADPHASE_MARGIN;
+        minX -= margin; minY -= margin; minZ -= margin;
+        maxX += margin; maxY += margin; maxZ += margin;
+    }
+
     void refit(double dtPredict) {
         refit(dtPredict, false);
     }
 
     void refit(double dtPredict, boolean detailedTimings) {
+        refit(dtPredict, detailedTimings, false);
+    }
+
+    void refit(double dtPredict, boolean detailedTimings, boolean movingFrame) {
+        isolated = movingFrame;
         if (builtNodeCount != vehicle.nodes.count || builtTriangleCount != vehicle.triangles.count) rebuild();
 
         long stageStarted = detailedTimings ? System.nanoTime() : 0L;
         NodeContainer nodes = vehicle.nodes;
         double entityX = vehicle.entityX, entityY = vehicle.entityY, entityZ = vehicle.entityZ;
+        // Translate all samples by the same amount at each instant. Measure the previous
+        // displacement separately: impacts can change velocity within one substep.
+        double vx = 0, vy = 0, vz = 0, dx = 0, dy = 0, dz = 0;
+        if (movingFrame && nodes.count > 0) {
+            for (int i = 0; i < nodes.count; i++) {
+                vx += nodes.velX[i]; vy += nodes.velY[i]; vz += nodes.velZ[i];
+                dx += nodes.posX[i] - (double) nodes.prevPosX[i];
+                dy += nodes.posY[i] - (double) nodes.prevPosY[i];
+                dz += nodes.posZ[i] - (double) nodes.prevPosZ[i];
+            }
+            double inv = 1.0 / nodes.count;
+            vx *= inv; vy *= inv; vz *= inv;
+            dx *= inv; dy *= inv; dz *= inv;
+        }
         for (int node = 0; node < nodes.count; node++) {
             double x = entityX + nodes.posX[node];
             double y = entityY + nodes.posY[node];
             double z = entityZ + nodes.posZ[node];
-            double previousX = entityX + nodes.prevPosX[node];
-            double previousY = entityY + nodes.prevPosY[node];
-            double previousZ = entityZ + nodes.prevPosZ[node];
-            double futureX = x + nodes.velX[node] * dtPredict;
-            double futureY = y + nodes.velY[node] * dtPredict;
-            double futureZ = z + nodes.velZ[node] * dtPredict;
+            double previousX = entityX + nodes.prevPosX[node] + dx;
+            double previousY = entityY + nodes.prevPosY[node] + dy;
+            double previousZ = entityZ + nodes.prevPosZ[node] + dz;
+            double futureX = x + (nodes.velX[node] - vx) * dtPredict;
+            double futureY = y + (nodes.velY[node] - vy) * dtPredict;
+            double futureZ = z + (nodes.velZ[node] - vz) * dtPredict;
             nodeMinX[node] = Math.min(previousX, Math.min(x, futureX));
             nodeMinY[node] = Math.min(previousY, Math.min(y, futureY));
             nodeMinZ[node] = Math.min(previousZ, Math.min(z, futureZ));

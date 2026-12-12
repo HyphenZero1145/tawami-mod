@@ -24,6 +24,7 @@ import java.util.stream.IntStream;
  * Manages nodes, beams, collision caching and physics integration
  */
 public class PhysicsWorld {
+    private static final boolean MOVING_SELF_BOUNDS = Boolean.getBoolean("tawami.movingSelfBounds");
     /**
      * Candidate task granularity follows the machine's processor count instead
      * of a fixed range, because the optimum moves with core count: a 32-thread
@@ -352,6 +353,9 @@ public class PhysicsWorld {
 
             if (s % broadphaseRate == 0) {
                 long tii1 = detailedTimings ? System.nanoTime() : 0L;
+                if (MOVING_SELF_BOUNDS) {
+                    CollisionChunkIndex.selectIsolatedVehicles(activeVehicles, subDt * broadphaseRate);
+                }
                 int activeOffset = 0;
                 lastNodeChunkCount = 0;
                 lastInflatedNodeChunkCount = 0;
@@ -366,7 +370,8 @@ public class PhysicsWorld {
                     }
                     vehicle.globalNodeOffset = activeOffset;
                     activeOffset += vehicle.nodes.count;
-                    vehicle.collisionChunks.refit(subDt * broadphaseRate, detailedTimings);
+                    vehicle.collisionChunks.refit(subDt * broadphaseRate, detailedTimings,
+                            MOVING_SELF_BOUNDS && vehicle.collisionChunks.isolated());
                     refitNodeBoundsMs += vehicle.collisionChunks.refitNodeBoundsNanos / 1_000_000.0;
                     refitNodeChunkBoundsMs += vehicle.collisionChunks.refitNodeChunkBoundsNanos / 1_000_000.0;
                     refitChunkSapMs += vehicle.collisionChunks.refitChunkSapNanos / 1_000_000.0;

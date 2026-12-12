@@ -9,6 +9,100 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CollisionChunkIndexTest {
     @Test
+    void movingFrameRemovesCommonTravelButKeepsRelativeSweeps() {
+        SoftBodyVehicle vehicle = selfCollisionVehicle(-1, -1);
+        vehicle.nodes.posX[3] = vehicle.nodes.baseX[3] = .15f;
+        for (int i = 0; i < 4; i++) {
+            vehicle.nodes.velX[i] = 60;
+            vehicle.nodes.prevPosX[i] = vehicle.nodes.posX[i] - .03f;
+        }
+        vehicle.collisionChunks.rebuild();
+        SoftBodyCollisionManager manager = new SoftBodyCollisionManager();
+        CollisionPipeline pipeline = new CollisionPipeline(new VoxelSnapshot(), manager);
+        assertEquals(1, countSelf(vehicle, pipeline, manager, false));
+        assertEquals(0, countSelf(vehicle, pipeline, manager, true));
+
+        vehicle.nodes.velX[3] = 20;
+        assertEquals(1, countSelf(vehicle, pipeline, manager, true), "predicted crossing");
+        vehicle.nodes.velX[3] = 60;
+        vehicle.nodes.prevPosX[3] = -.12f;
+        assertEquals(1, countSelf(vehicle, pipeline, manager, true), "previous crossing");
+    }
+
+    private static int countSelf(SoftBodyVehicle vehicle, CollisionPipeline pipeline,
+                                 SoftBodyCollisionManager manager, boolean moving) {
+        manager.clearContacts();
+        vehicle.collisionChunks.refit(.005, false, moving);
+        pipeline.generateChunkCollisionCandidates(vehicle, List.of(vehicle));
+        return manager.contactCount.get();
+    }
+
+    @Test
+    void worldSweepKeepsRelativeApproachAndPastCrossings() {
+        SoftBodyVehicle face = triangleVehicleAtOrigin();
+        SoftBodyVehicle point = new SoftBodyVehicle(null);
+        setNode(point, 0, .45f, .25f, .25f, true);
+        SoftBodyCollisionManager manager = new SoftBodyCollisionManager();
+        CollisionPipeline pipeline = new CollisionPipeline(new VoxelSnapshot(), manager);
+        for (int sign : new int[]{1, -1}) {
+            for (int i = 0; i < face.nodes.count; i++) face.nodes.velX[i] = sign * 60;
+            point.nodes.posX[0] = sign * .75f;
+            point.nodes.prevPosX[0] = point.nodes.posX[0];
+            point.nodes.velX[0] = sign * 60;
+            assertEquals(0, countCross(face, point, pipeline, manager), "parallel");
+            point.nodes.prevPosX[0] = point.nodes.posX[0] = sign * .45f;
+            point.nodes.velX[0] *= -1;
+            assertEquals(1, countCross(face, point, pipeline, manager), "head-on");
+            point.nodes.velX[0] *= -1;
+            point.nodes.prevPosX[0] *= -1;
+            assertEquals(1, countCross(face, point, pipeline, manager), "past crossing");
+        }
+    }
+
+    private static int countCross(SoftBodyVehicle face, SoftBodyVehicle point,
+                                  CollisionPipeline pipeline, SoftBodyCollisionManager manager) {
+        manager.clearContacts();
+        refitTraffic(List.of(face, point));
+        pipeline.generateChunkCollisionCandidates(face, List.of(point));
+        return manager.contactCount.get();
+    }
+
+    private static void refitTraffic(List<SoftBodyVehicle> traffic) {
+        CollisionChunkIndex.selectIsolatedVehicles(traffic, .005);
+        for (SoftBodyVehicle car : traffic) {
+            car.collisionChunks.refit(.005, false, car.collisionChunks.isolated());
+        }
+    }
+
+    @Test
+    void impactRetainsWorldFrameSelfCandidatesWithoutDisablingDistantCars() {
+        SoftBodyVehicle car = selfCollisionVehicle(-1, -1);
+        car.nodes.posX[3] = car.nodes.baseX[3] = .15f;
+        for (int i = 0; i < 4; i++) {
+            car.nodes.velX[i] = 60;
+            car.nodes.prevPosX[i] = car.nodes.posX[i] - .03f;
+        }
+        SoftBodyVehicle other = new SoftBodyVehicle(null);
+        setNode(other, 0, .6f, .25f, .25f, true);
+        other.nodes.velX[0] = -60;
+        SoftBodyVehicle distant = triangleVehicleAtOrigin();
+        distant.entityX = 20;
+        List<SoftBodyVehicle> traffic = List.of(car, other, distant);
+        SoftBodyCollisionManager manager = new SoftBodyCollisionManager();
+        CollisionPipeline pipeline = new CollisionPipeline(new VoxelSnapshot(), manager);
+        for (boolean near : new boolean[]{true, false, true}) {
+            other.entityX = near ? 0 : 5;
+            refitTraffic(traffic);
+            assertEquals(!near, car.collisionChunks.isolated());
+            assertEquals(!near, other.collisionChunks.isolated());
+            assertTrue(distant.collisionChunks.isolated());
+            manager.clearContacts();
+            pipeline.generateChunkCollisionCandidates(car, List.of(car));
+            assertEquals(near ? 1 : 0, manager.contactCount.get());
+        }
+    }
+
+    @Test
     void detailedRefitTimersDoNotChangeCollisionBoundsAndClearWhenDisabled() {
         SoftBodyVehicle triangleVehicle = triangleVehicleAtOrigin();
         SoftBodyVehicle nodeVehicle = new SoftBodyVehicle(null);
