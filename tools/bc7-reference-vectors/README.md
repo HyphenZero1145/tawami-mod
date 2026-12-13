@@ -1,7 +1,7 @@
 # BC7 reference vectors for `DdsDecoderTest`
 
 This directory generates the independent BC7 cross-validation vectors that
-`src/test/java/me/mzy/beamcraft/texture/Bc7ReferenceVectors.java` embeds. The
+`libraries/regression/src/testFixtures/java/me/mzy/tawami/assets/texture/Bc7ReferenceVectors.java` embeds. The
 Java decoder under test is **not** used anywhere here -- the expected pixels in
 `Bc7ReferenceVectors.java` are the output of the standalone bcdec reference
 decoder, so the unit test is a true cross-validation rather than a self-check.

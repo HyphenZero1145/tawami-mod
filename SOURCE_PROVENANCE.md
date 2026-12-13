@@ -76,7 +76,16 @@ No DirectXTex or iTitus DDS library is declared as a runtime dependency.
 
 These references explain physical principles and public interfaces, not all
 project mappings or original game defaults. Finite tests support limited domains.
-The export receipt records exact file hashes; it is not a legal certification.
-No BeamNG vehicle data, textures, meshes, Lua implementation or private measurement
-archive is bundled. Synthetic fixtures embedded in tests are project test data;
-optional integration tests read only separately supplied local assets.
+
+## Test inputs and distribution
+
+Earlier regression fixtures described their inputs as a stock adaptive damper
+part, a trimmed part and stock mode tables. The current parser, assembly and
+actuator tests use purpose-built examples. The earlier inputs can still be
+present in development history and in previously built test artifacts.
+
+The mod ships without vehicle packs, textures, meshes, BeamNG Lua or private
+measurement archives. Some tests use format keys, asset identifiers and vehicle
+names to exercise compatibility. Optional integration tests read separately
+supplied local assets. Keep those files and generated diagnostics outside the
+source distribution. The test-fixtures JAR is a development artifact.

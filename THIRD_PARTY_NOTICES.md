@@ -1,7 +1,7 @@
 # Third-Party Notices
 
-BeamCraft distributions may include the following third-party components.
-These components are not covered by BeamCraft's GPL-3.0-only license and remain subject
+Tawami distributions may include the following third-party components.
+These components are not covered by Tawami's GPL-3.0-only license and remain subject
 to their respective licenses below.
 
 ## Historical replacement boundary
@@ -9,7 +9,7 @@ to their respective licenses below.
 Earlier BeamNG-source adaptations and their bCDDL notices are not included in this
 snapshot. Those works remain attributed to BeamNG GmbH and their contributors;
 they have not been relicensed. See SOURCE_PROVENANCE.md for the current boundary.
-BeamNG GmbH does not endorse or sponsor BeamCraft.
+BeamNG GmbH does not endorse or sponsor Tawami (formerly BeamCraft).
 ## LWJGL Assimp bindings
 
 - Component: `org.lwjgl:lwjgl-assimp:3.3.3`
@@ -86,7 +86,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ******************************************************************************
 
 An exception applies to files in Assimp's test/models-nonbsd folder. Those
-test models are not distributed with BeamCraft.
+test models are not distributed with Tawami.
 
 ******************************************************************************
 
@@ -341,7 +341,7 @@ remain available under CC0 1.0 Universal:
 <https://creativecommons.org/publicdomain/zero/1.0/legalcode>
 
 This notice does not imply that the authors of these third-party components
-endorse BeamCraft.
+endorse Tawami.
 
 ## DDS decoder references
 

@@ -325,15 +325,16 @@ Other versions not tested.
 
 - Some code is AI-assisted
 - Many code comments are in Chinese; log and error output is in English
-- Earlier BeamNG source adaptations have been replaced. Replacement inputs and
-  historical source exposure are recorded in [Source provenance](SOURCE_PROVENANCE.md).
+- [Source provenance](SOURCE_PROVENANCE.md) identifies the implementations
+  replaced, the inputs used for those replacements and known historical exposure.
 - Architecture: [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ---
 
 ## Asset Notice
 
-This project does not include or distribute any assets from BeamNG.drive®.
+The mod ships without BeamNG.drive® vehicle packs, meshes or textures.
+Optional integration tests require separately supplied local data.
 
 Tawami is an independent, unofficial Minecraft mod and interoperability
 experiment. It is not approved by, endorsed by, associated with, supported by,
