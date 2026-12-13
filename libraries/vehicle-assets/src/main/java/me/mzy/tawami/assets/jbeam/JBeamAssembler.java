@@ -212,10 +212,6 @@ public class JBeamAssembler {
                     }
 
                     if (bestTarget != null) {
-                        // The named pair already takes precedence over legacy node tags.
-                        // Adding both would leave the tagged joint engaged after a toggle.
-                        int targetIdx = vehicle.nodes.nameToIndex.get(bestTarget.nodeName);
-                        if (vehicle.couplers.hasPair(sourceIdx, targetIdx)) continue;
                         double effectiveStrength = Math.min(source.strength, bestTarget.strength);
                         if (addSpawnCoupler(vehicle, source.nodeName, bestTarget.nodeName,
                                 source.startRadius, source.latchSpeed, effectiveStrength,
@@ -323,6 +319,9 @@ public class JBeamAssembler {
         Integer node1Idx = vehicle.nodes.nameToIndex.get(node1);
         Integer node2Idx = vehicle.nodes.nameToIndex.get(node2);
         if (node1Idx == null || node2Idx == null) return false;
+        // The first eligible declaration owns this unordered pair and its groups.
+        // Named declarations are processed before tag matches.
+        if (vehicle.couplers.hasPair(node1Idx, node2Idx)) return false;
 
         double dx = vehicle.nodes.posX[node1Idx] - vehicle.nodes.posX[node2Idx];
         double dy = vehicle.nodes.posY[node1Idx] - vehicle.nodes.posY[node2Idx];

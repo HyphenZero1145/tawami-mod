@@ -77,18 +77,30 @@ class CouplerCollisionExclusionTest {
     }
 
     @Test
-    void aNodeInAnotherAttachedPairRemainsSuppressedAfterOnePairBreaks() {
-        CouplerContainer couplers = new CouplerContainer();
-        couplers.add(spec("first"), 0, 1);
-        couplers.add(spec("second"), 1, 2);
-        couplers.state[0] = couplers.state[1] = CouplerContainer.ATTACHED;
-        couplers.prepareSelfCollisionMask();
-        assertTrue(couplers.suppressesSelfCollision(0));
-        couplers.breakByGroup("first");
-        couplers.prepareSelfCollisionMask();
-        assertFalse(couplers.suppressesSelfCollision(0));
-        assertTrue(couplers.suppressesSelfCollision(1));
-        assertTrue(couplers.suppressesSelfCollision(2));
+    void onlyTheExclusiveEndpointRegainsSelfContactWhenOnePairIsReleased() {
+        for (CollisionPipeline.SoftContactMode mode : CollisionPipeline.SoftContactMode.values()) {
+            Scene s = scene(mode, 0, 0);
+            var vehicle = s.vehicle;
+            var couplers = vehicle.couplers;
+            vehicle.nodes.count = 6;
+            set(vehicle.nodes, 5, .25f, .25f, .01f, 1);
+            couplers.add(spec(null), 1, 5, "second");
+            couplers.solveVelocityConstraints(vehicle.nodes, DT);
+            assertEquals(CouplerContainer.ATTACHED, couplers.state[1]);
+            s.manager.addContact(vehicle, 1, vehicle, 2, 3, 4);
+            s.manager.addContact(vehicle, 5, vehicle, 2, 3, 4);
+            if (mode == CollisionPipeline.SoftContactMode.COLORED) s.manager.buildAndColorBatches();
+            assertEquals(0L, s.pipeline.solveSoftBodyContacts(List.of(vehicle), DT));
+
+            assertTrue(couplers.toggleLatchGroup("second"));
+            couplers.solveVelocityConstraints(vehicle.nodes, DT);
+            assertEquals(CouplerContainer.ATTACHED, couplers.state[0]);
+            assertEquals(CouplerContainer.RELEASED, couplers.state[1]);
+            assertResolved(s.pipeline.solveSoftBodyContacts(List.of(vehicle), DT));
+            assertEquals(0.01f, vehicle.nodes.posZ[0]);
+            assertEquals(0.01f, vehicle.nodes.posZ[1]);
+            assertTrue(vehicle.nodes.posZ[5] > 0.01f);
+        }
     }
 
     @Test

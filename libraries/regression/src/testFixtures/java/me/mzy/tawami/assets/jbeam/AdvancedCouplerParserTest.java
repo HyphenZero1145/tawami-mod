@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AdvancedCouplerParserTest {
@@ -100,6 +101,99 @@ class AdvancedCouplerParserTest {
         vehicle.triggerBreakGroup("doorFR_latch");
         assertEquals(CouplerContainer.BROKEN, vehicle.couplers.state[0]);
     }
+
+    @Test
+    void firstEligibleNamedPairKeepsItsStrengthAndGroupsInEitherDirection() {
+        SoftBodyVehicle vehicle = assemblePairs("""
+                ["a", "b", 0.005, 0.02, 0.15, 1000, "outOfRange"],
+                ["a", "b", 0.2, 0.02, 0.15, 5000, "firstDamage"],
+                ["a", "b", 0.2, 0.02, 0.15, 5000, "firstDamage"],
+                ["b", "a", 0.2, 0.02, 0.15, 6000, "reverseDamage"]
+                """, """
+                ["b", "a", 0.2, 0.03, 0.25, 100, "secondDamage"]
+                """, "b");
+        var couplers = vehicle.couplers;
+
+        assertEquals(1, couplers.count);
+        assertEquals(5000.0f, couplers.strength[0]);
+        assertEquals(0.02f, couplers.lockRadius[0]);
+        assertEquals("firstDamage", couplers.breakGroup[0]);
+        assertTrue(couplers.hasLatchGroup("first"));
+        assertFalse(couplers.hasLatchGroup("second"));
+        assertFalse(couplers.hasLatchGroup("pick"));
+        vehicle.triggerBreakGroup("reverseDamage");
+        vehicle.triggerBreakGroup("secondDamage");
+        assertEquals(CouplerContainer.ATTACHED, couplers.state[0]);
+        vehicle.triggerBreakGroup("firstDamage");
+        assertEquals(CouplerContainer.BROKEN, couplers.state[0]);
+    }
+
+    @Test
+    void differentNamedAndTaggedPairsCanShareAnEndpoint() {
+        String ab = """
+                ["a", "b", 0.2, 0.02, 0.15, 5000, "firstDamage"]
+                """;
+        String ac = """
+                ["a", "c", 0.2, 0.02, 0.15, 5000, "secondDamage"]
+                """;
+        for (boolean taggedSecondPair : new boolean[] {false, true}) {
+            SoftBodyVehicle vehicle = taggedSecondPair
+                    ? assemblePairs(ab, "", "c")
+                    : assemblePairs(ab, ac, "");
+            var couplers = vehicle.couplers;
+            int shared = vehicle.nodes.nameToIndex.get("a");
+            int released = vehicle.nodes.nameToIndex.get("b");
+            int retained = vehicle.nodes.nameToIndex.get("c");
+            assertEquals(2, couplers.count);
+            assertTrue(couplers.hasPair(shared, released));
+            assertTrue(couplers.hasPair(shared, retained));
+            assertEquals(CouplerContainer.ATTACHED, couplers.state[0]);
+            assertEquals(CouplerContainer.ATTACHED, couplers.state[1]);
+
+            var world = new PhysicsWorld();
+            world.addVehicle(vehicle);
+            vehicle.queueLatchToggle(new SoftBodyVehicle.LatchHandle(released, 0.1, "first", -1, 0));
+            world.prepareStep(1.0 / 1024);
+            vehicle.nodes.velX[shared] = 0.25f;
+            vehicle.couplers.solveVelocityConstraints(vehicle.nodes, 1f / 1024);
+            assertEquals(CouplerContainer.RELEASED, couplers.state[0]);
+            assertEquals(CouplerContainer.ATTACHED, couplers.state[1]);
+            assertEquals(vehicle.nodes.velX[shared], vehicle.nodes.velX[retained], 1e-6f);
+            assertEquals(0.0f, vehicle.nodes.velX[released]);
+        }
+    }
+
+    private static SoftBodyVehicle assemblePairs(String first, String second, String taggedTarget) {
+        JsonObject root = part("""
+                {
+                  "nodes": [
+                    ["id", "posX", "posY", "posZ"],
+                    ["a", 0, 0, 0, {"couplerTag":"pick", "couplerStartRadius":0.2,
+                                    "couplerLockRadius":0.02, "couplerStrength":5000}],
+                    ["b", 0.01, 0, 0, {"tag":"%s"}],
+                    ["c", 0.015, 0, 0, {"tag":"%s"}]
+                  ],
+                  "controller": [
+                    ["fileName"],
+                    ["advancedCouplerControl", {"name":"first"}],
+                    ["advancedCouplerControl", {"name":"second"}]
+                  ],
+                  "first":  {"couplerNodes": [%s, %s]},
+                  "second": {"couplerNodes": [%s%s]}
+                }
+                """.formatted("b".equals(taggedTarget) ? "pick" : "",
+                "c".equals(taggedTarget) ? "pick" : "",
+                PAIR_HEADER, first, PAIR_HEADER, second.isEmpty() ? "" : ", " + second));
+        SoftBodyVehicle vehicle = new SoftBodyVehicle(null);
+        assertTrue(new JBeamAssembler().assembleVehicle("root", Map.of(), Map.of("root", root), vehicle));
+        vehicle.couplers.solveVelocityConstraints(vehicle.nodes, 1f / 1024);
+        return vehicle;
+    }
+
+    private static final String PAIR_HEADER = """
+            ["cid1", "cid2", "couplingStartRadius", "autoCouplingLockRadius",
+             "autoCouplingSpeed", "autoCouplingStrength", "breakGroup"]
+            """;
 
     @Test
     void legacyNodeCouplerPropertiesInheritFromModifierRows() {
