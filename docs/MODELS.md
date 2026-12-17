@@ -100,6 +100,14 @@ p_next=moveToward(p_begin,target,rate*ownerDt)
 combustionGain=max(0,1+p_begin*6894.757293168/101325)
 ```
 
+The torque balance J*w' = drive - losses gives the 1/I dependence if J is
+proportional to I. Constant drag and quadratic load are model choices. The
+linear supply proxy, 100 kW normalization and gain switch at Q=0 are also
+project choices. With beta and gamma fixed, integrating the balance over
+each observation window bounds the effective drive gain. We take midpoints
+of the low and high interval intersections as a and a*K respectively.
+The intervals overlap, so those windows alone do not require two gains.
+
 w is shaft angular velocity (rad/s); p is a signed output-history proxy (PSI),
 not physical MAP. Reset initializes both to zero. Combustion gain is applied
 once to prepared combustion, excluding starter, friction and external load.

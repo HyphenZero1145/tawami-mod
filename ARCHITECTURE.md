@@ -24,5 +24,5 @@ opt-in. Client runs still use root `run/`; assets are not distributed.
 
 Research is an explicit sibling dependency only when `researchRoot` is supplied;
 see [research setup](docs/RESEARCH.md). Preserve [source provenance](SOURCE_PROVENANCE.md)
-and [third-party notices](THIRD_PARTY_NOTICES.md). The replacement project license
-is undecided; do not relicense code or remove attribution during restructuring.
+and [third-party notices](THIRD_PARTY_NOTICES.md). See [LICENSE](LICENSE) for
+current terms. Do not relicense code or remove attribution during restructuring.

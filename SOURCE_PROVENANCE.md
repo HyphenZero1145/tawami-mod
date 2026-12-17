@@ -12,8 +12,7 @@ Explicit authored fields still win; this is not a native default claim. The old
 prop pose and stock-style material inputs in PropObjectFrameTest,
 GlowMapAliasExtractorTest and MaterialLibraryAliasLifecycleTest were replaced
 with original analytic geometry and minimal schema fixtures. Their old inputs'
-history was not rewritten or retroactively certified. This remains a migration
-candidate pending the project-license decision. The active project was renamed
+history has not been retroactively certified. The active project was renamed
 Tawami on 2026-11-07; historical provenance and third-party notices are retained.
 
 ## Historical boundary
@@ -33,6 +32,11 @@ not included. This is not a claim that development was historically clean-room.
 - Wheels, props and dampers: independently written project geometry/constraint
   contracts, original mathematics and selected final-output observations. Fresh
   self-authored parser/prop fixtures support current fallback/frame choices.
+- Couplers: both formats feed the same Tawami latch solver. To keep closure
+  behavior consistent across formats, we adopt the [documented node defaults](https://documentation.beamng.com/modding/vehicle/sections/nodes/couplers/)
+  for omitted advanced fields too (autoCouplingLockRadius 0.025 m,
+  autoCouplingSpeed 0.3 m/s). This is a present project choice. The original
+  selection is unverified, as are native advanced controller defaults.
 - Physics and powertrain: original project designs and mathematical solvers.
   `ImplicitCouplingSolver` specifically uses Zhengyi Miao's MIT KinetiForgeVehicles
   `VehicleClutchComponent.cpp:GetTorqueSpringModel`; its method attribution remains

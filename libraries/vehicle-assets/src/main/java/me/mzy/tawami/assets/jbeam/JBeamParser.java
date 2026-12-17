@@ -21,6 +21,10 @@ import java.util.Map;
  * Provides safe value extraction and handles all JBeam component types
  */
 public class JBeamParser {
+    // Both input formats feed the same latch solver. Use the documented node
+    // defaults for both unless authored. See SOURCE_PROVENANCE.md.
+    private static final double DEFAULT_COUPLER_LOCK_RADIUS = 0.025;
+    private static final double DEFAULT_COUPLER_LATCH_SPEED = 0.3;
 
     private static final float DEFAULT_BEAM_SPRING = 4_300_000.0f;
     private static final float DEFAULT_BEAM_DAMP = 580.0f;
@@ -411,8 +415,8 @@ public class JBeamParser {
         float couplerStartRadius = 0.0f;
         float couplerStrength = PhysicsWorld.KINDA_BIG_NUMBER;
         boolean couplerWeld = false;
-        float couplerLatchSpeed = 0.3f;
-        float couplerLockRadius = 0.025f;
+        float couplerLatchSpeed = (float) DEFAULT_COUPLER_LATCH_SPEED;
+        float couplerLockRadius = (float) DEFAULT_COUPLER_LOCK_RADIUS;
     }
 
     public static void parseNodes(JsonArray nodes, SoftBodyVehicle vehicle, JBeamAssembler.PartEntry entry, CouplerRegistry couplerRegistry) {
@@ -611,9 +615,9 @@ public class JBeamParser {
             double strength = advancedCellDouble(
                     row, columns, "autocouplingstrength", PhysicsWorld.KINDA_BIG_NUMBER, variables);
             double lockRadius = advancedCellDouble(
-                    row, columns, "autocouplinglockradius", 0.025, variables);
+                    row, columns, "autocouplinglockradius", DEFAULT_COUPLER_LOCK_RADIUS, variables);
             double speed = advancedCellDouble(
-                    row, columns, "autocouplingspeed", 0.3, variables);
+                    row, columns, "autocouplingspeed", DEFAULT_COUPLER_LATCH_SPEED, variables);
             // Some authored tables provide only the automatic capture range.
             double captureRadius = advancedCellDouble(row, columns, "autocouplingradius", 0.0, variables);
             double startRadius = advancedCellDouble(row, columns, "couplingstartradius", captureRadius, variables);

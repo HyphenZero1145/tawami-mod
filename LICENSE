@@ -5,9 +5,8 @@ General Public License, version 3 only (SPDX-License-Identifier: GPL-3.0-only).
 Redistribution and modification are permitted under the terms below.
 This software is provided without warranty.
 
-Historical BeamNG source adaptations have been replaced;
-their previous licenses and contributors remain recorded in SOURCE_PROVENANCE.md
-and Git history. This license does not relicense those historical implementations.
+Historical BeamNG source adaptations have been replaced. See SOURCE_PROVENANCE.md
+for attribution and scope. This license does not relicense those implementations.
 Fabric Example Mod-derived template portions remain under CC0 1.0 Universal. Bundled third-party
 components retain their respective licenses as recorded in
 THIRD_PARTY_NOTICES.md.

@@ -1,11 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (c) 2026 M1AO
- * Project equations and event integration from the independently authored
- * T247/T251/T254 research contracts; no BeamNG implementation consulted.
- * Coefficient construction: docs/investigations/turbo-shared-candidate-stage232/
- * construction.json; fixed shared midpoints, not upstream parameter defaults.
- * Historical research exposure and remaining model-origin uncertainty are recorded
- * in docs/provenance/source-review-20261106.md; this header is not isolation proof.
+ * Project shaft model and event integration (research records T247/T251/T254).
+ * Shared coefficients are interval midpoint selections and their ratio.
+ * See docs/MODELS.md for assumptions and SOURCE_PROVENANCE.md for earlier
+ * source exposure and the limits of the historical record.
  */
 package me.mzy.tawami.simulation.physics.powertrain;
 
