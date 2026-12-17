@@ -8,6 +8,7 @@ import me.mzy.tawami.simulation.physics.VehicleConfiguration;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -83,6 +84,16 @@ public class JBeamAssembler {
             List<PartEntry> occupants = activeParts.stream()
                     .filter(entry -> OccupantCameraParser.isOccupant(entry.json)).toList();
             activeParts.removeIf(entry -> OccupantCameraParser.isOccupant(entry.json));
+
+            // Shared parts may generate different node IDs, beam endpoints and
+            // mesh groups per slot. Never write those names into the registry.
+            for (PartEntry entry : activeParts) {
+                var scope = entry.transform.seatVariables;
+                if (scope.isEmpty()) continue;
+                entry.json = entry.json.deepCopy();
+                resolveSlotNames(entry.json, name -> scope.containsKey(name)
+                        ? scope.get(name) : globalVariables.get(name));
+            }
 
             // Expressions in one selected part may refer to vehicle-wide
             // components contributed by another selected part.
@@ -336,6 +347,26 @@ public class JBeamAssembler {
                 (float) lockRadius,
                 (float) latchSpeed,
                 breakGroup), latchGroup);
+    }
+
+    private static JsonElement resolveSlotNames(JsonElement value, BeamExpressionContext context) {
+        if (value.isJsonObject()) {
+            for (var field : value.getAsJsonObject().entrySet()) {
+                field.setValue(resolveSlotNames(field.getValue(), context));
+            }
+        } else if (value.isJsonArray()) {
+            JsonArray array = value.getAsJsonArray();
+            for (int i = 0; i < array.size(); i++) {
+                array.set(i, resolveSlotNames(array.get(i), context));
+            }
+        } else if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+            String expression = value.getAsString();
+            if (expression.startsWith("$=") && expression.contains("..")) {
+                var result = JBeamExpressionEvaluator.evaluate(expression, context);
+                if (result.ok() && result.value() instanceof String name) return new JsonPrimitive(name);
+            }
+        }
+        return value;
     }
 
     private void collectPartsRecursive(String partName, JsonObject part, Map<String, String> userConfig, Map<String, JsonObject> registry, List<PartEntry> activeParts, SlotTransform currentTransform, Map<String, Double> globalVariables, Map<String, Double> configuredVariables) {

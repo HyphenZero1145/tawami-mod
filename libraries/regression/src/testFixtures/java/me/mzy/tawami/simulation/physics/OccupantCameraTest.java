@@ -112,5 +112,51 @@ class OccupantCameraTest {
         return vehicle;
     }
 
+    @Test
+    void sharedSeatNamesAreLocalToEachSlot() {
+        JsonObject root = json("""
+                {"slots":[["type","default"],
+                  ["left","seat",{"variables":{"$seatID":"L"}}],
+                  ["right","seat",{"variables":{"$seatID":"R"}}]]}
+                """);
+        JsonObject seat = json("""
+                {"nodes":[["id","posX","posY","posZ"],{"group":"$='seat_'..$seatID"},
+                          ["$='base_'..$seatID",0,0,0],["$='top_'..$seatID",0,0,1]],
+                 "beams":[["id1:","id2:"],["$='base_'..$seatID","$='top_'..$seatID"]],
+                 "flexbodies":[["mesh","[group]:"],["bucket",["$='seat_'..$seatID"]]]}
+                """);
+        JsonObject original = seat.deepCopy();
+        SoftBodyVehicle vehicle = new SoftBodyVehicle(null);
+        assertTrue(new JBeamAssembler().assembleVehicle("root", Map.of(),
+                Map.of("root", root, "seat", seat), vehicle));
+        assertEquals(original, seat);
+        assertEquals(2, vehicle.normalBeams.count);
+        for (String side : List.of("L", "R")) {
+            assertTrue(vehicle.nodes.nameToIndex.containsKey("base_" + side));
+            assertTrue(java.util.Arrays.asList(vehicle.flexbodies.targetGroups).contains(List.of("seat_" + side)));
+        }
+    }
+
+    @Test
+    void installedSunburstSeatsResolveIndependently() {
+        String paths = System.getenv("TAWAMI_SUNBURST_ROOTS");
+        Assumptions.assumeTrue(paths != null);
+        var roots = java.util.Arrays.stream(paths.split(File.pathSeparator)).map(File::new).toList();
+        for (String pc : List.of("sport_RS_DCT.pc", "slightly_tuned_rs.pc")) {
+            Map<String, JsonObject> registry = new HashMap<>();
+            var config = JBeamLoader.loadConfiguration(roots, "sunburst2", pc, registry);
+            SoftBodyVehicle vehicle = new SoftBodyVehicle(null);
+            assertTrue(new JBeamAssembler(roots).assembleVehicle("sunburst2", config, registry, vehicle));
+            if (pc.startsWith("slightly")) {
+                for (String side : List.of("FL", "FR")) {
+                    assertTrue(vehicle.nodes.nameToIndex.containsKey("seatGeneric1r_" + side), side);
+                    assertTrue(java.util.Arrays.asList(vehicle.flexbodies.targetGroups).contains(List.of("seat_race_" + side)));
+                }
+            }
+            assertNotNull(vehicle.cameras.seatDriver(), pc);
+            assertTrue(vehicle.resolveRiderAnchor(new float[3]), pc);
+        }
+    }
+
     private static JsonObject json(String text) { return JsonParser.parseString(text).getAsJsonObject(); }
 }
