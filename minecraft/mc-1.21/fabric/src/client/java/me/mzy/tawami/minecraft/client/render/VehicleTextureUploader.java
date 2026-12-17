@@ -9,6 +9,8 @@ import me.mzy.tawami.assets.material.MaterialRenderPlan;
 import me.mzy.tawami.assets.material.TextureResource;
 import me.mzy.tawami.assets.texture.DecodedImage;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryUtil;
 
@@ -297,7 +299,7 @@ public final class VehicleTextureUploader {
                     }
                 });
                 whiteTextureId = candidate;
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 GlStateManager._deleteTexture(candidate);
                 throw e;
             }
@@ -410,7 +412,7 @@ public final class VehicleTextureUploader {
                 applyFilteringAndWrap();
             });
             return textureId;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             GlStateManager._deleteTexture(textureId);
             throw e;
         }
@@ -445,10 +447,61 @@ public final class VehicleTextureUploader {
      * later make Minecraft skip a needed rebind.
      */
     private void uploadPixels(int internalFormat, int width, int height, ByteBuffer pixels) {
-        GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, width, height, 0,
-                GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (IntBuffer) null);
-        GlStateManager._texSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
-                GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, MemoryUtil.memAddress(pixels));
+        try {
+            long address = checkedAddress(width, height, pixels);
+            int limit = GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE);
+            if (width > limit || height > limit) {
+                throw new IllegalArgumentException("Texture exceeds GL_MAX_TEXTURE_SIZE " + limit);
+            }
+            int alignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
+            int rowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
+            int skipPixels = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
+            int skipRows = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
+            int pbo = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
+            boolean debug = Boolean.getBoolean("tawami.glDebug");
+            if (debug) {
+                Tawami.LOGGER.info("RGBA8 {}x{} remaining={} unpack alignment={} rowLength={} skipPixels={} skipRows={} pbo={}",
+                        width, height, pixels.remaining(), alignment, rowLength, skipPixels, skipRows, pbo);
+            }
+            try {
+                // With a PBO even the null storage pointer is a buffer offset.
+                setUnpack(1, 0, 0, 0, 0);
+                GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, internalFormat, width, height, 0,
+                        GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (IntBuffer) null);
+                if (debug && (GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH) != width
+                        || GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT) != height)) {
+                    throw new IllegalStateException("Unexpected GL texture storage dimensions");
+                }
+                GlStateManager._texSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, width, height,
+                        GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, address);
+            } finally {
+                setUnpack(alignment, rowLength, skipPixels, skipRows, pbo);
+            }
+        } catch (RuntimeException | Error failure) {
+            Tawami.LOGGER.error("Texture upload failed {}x{} format={} buffer={}",
+                    width, height, internalFormat, pixels, failure);
+            throw failure;
+        }
+    }
+
+    private static void setUnpack(int alignment, int rowLength, int skipPixels, int skipRows, int pbo) {
+        GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, pbo);
+        GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, alignment);
+        GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, rowLength);
+        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, skipPixels);
+        GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, skipRows);
+    }
+
+    static long checkedAddress(int width, int height, ByteBuffer pixels) {
+        if (width <= 0 || height <= 0 || pixels == null || !pixels.isDirect()
+                || (long) width * height > pixels.remaining() / 4) {
+            throw new IllegalArgumentException("Invalid direct RGBA8 buffer or dimensions");
+        }
+        long address = MemoryUtil.memAddress(pixels);
+        if (address == 0 || Long.compareUnsigned(address + (long) width * height * 4, address) <= 0) {
+            throw new IllegalArgumentException("Invalid RGBA8 memory range");
+        }
+        return address;
     }
 
     /**

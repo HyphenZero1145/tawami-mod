@@ -24,6 +24,7 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 
 import java.util.ArrayList;
@@ -100,18 +101,22 @@ public class PhysicsVehicleRenderer extends EntityRenderer<PhysicsVehicleEntity>
         int previousSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
         int previousDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
         boolean previousCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
-        RenderSystem.setShader(GameRenderer::getRenderTypeEntityCutoutProgram);
-        RenderSystem.disableBlend();
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthFunc(515);
-        RenderSystem.depthMask(true);
-        RenderSystem.enableCull();
+        ShaderProgram previousShader = RenderSystem.getShader();
+        int previousOverlay = RenderSystem.getShaderTexture(1);
+        int previousLightmap = RenderSystem.getShaderTexture(2);
+        int previousUnit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
         var gameRenderer = MinecraftClient.getInstance().gameRenderer;
         var lightmap = gameRenderer.getLightmapTextureManager();
         var overlay = gameRenderer.getOverlayTexture();
-        lightmap.enable();
-        overlay.setupOverlayColor();
         try {
+            RenderSystem.setShader(GameRenderer::getRenderTypeEntityCutoutProgram);
+            RenderSystem.disableBlend();
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+            lightmap.enable();
+            overlay.setupOverlayColor();
             Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix());
             Matrix4f vehicleTransform = new Matrix4f(matrixStack.peek().getPositionMatrix());
             float wobbleDegrees = damageWobbleAngleDegrees(
@@ -147,6 +152,10 @@ public class PhysicsVehicleRenderer extends EntityRenderer<PhysicsVehicleEntity>
         } finally {
             overlay.teardownOverlayColor();
             lightmap.disable();
+            RenderSystem.setShaderTexture(1, previousOverlay);
+            RenderSystem.setShaderTexture(2, previousLightmap);
+            RenderSystem.activeTexture(previousUnit);
+            RenderSystem.setShader(() -> previousShader);
             RenderSystem.depthMask(previousDepthWrite);
             RenderSystem.depthFunc(previousDepthFunc);
             if (previousDepthTest) {

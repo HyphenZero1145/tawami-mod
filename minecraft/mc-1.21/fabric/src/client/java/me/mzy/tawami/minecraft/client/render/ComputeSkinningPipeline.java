@@ -24,6 +24,8 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL40;
 import org.lwjgl.system.MemoryUtil;
 import org.joml.Matrix4f;
 
@@ -194,6 +196,7 @@ public class ComputeSkinningPipeline {
     private final List<SubMeshRange> subMeshRanges = new ArrayList<>();
     private ByteBuffer nodeUploadBuffer;
 
+    private int requiredNodes;
     private State state = State.NEW;
     private boolean hasValidOutput;
     private long lastRenderMoment = Long.MIN_VALUE;
@@ -204,15 +207,24 @@ public class ComputeSkinningPipeline {
             return state == State.READY;
         }
 
+        if (feedbackInUse()) {
+            return false;
+        }
         totalVertices = flex.totalVertexCount;
         maxNodeCount = Math.max(1, requestedNodeCapacity);
-        if (totalVertices == 0) {
+        if (totalVertices <= 0) {
             state = State.FAILED;
             return false;
         }
 
+        int array = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
+        int vao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        int buffer = GL11.glGetInteger(GL31.GL_TEXTURE_BUFFER);
+        int texture = GL11.glGetInteger(GL31.GL_TEXTURE_BINDING_BUFFER);
         try {
             validateCapabilities();
+            Math.multiplyExact(totalVertices, 16);
+            Math.multiplyExact(maxNodeCount, 16);
             transformProgramId = TransformFeedbackShaderLoader.compile(loadShaderSource());
             configureSamplerUnits();
             createRigStreams(flex);
@@ -234,6 +246,15 @@ public class ComputeSkinningPipeline {
             releaseGlResources();
             state = State.FAILED;
             return false;
+        } catch (Error error) {
+            state = State.FAILED;
+            releaseGlResources();
+            throw error;
+        } finally {
+            GL30.glBindVertexArray(vao);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, array);
+            GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, buffer);
+            GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, texture);
         }
     }
 
@@ -305,15 +326,29 @@ public class ComputeSkinningPipeline {
         GL20.glUniform1i(location, textureUnit);
     }
 
-    private void createRigStreams(FlexbodyContainer flex) {
-        ByteBuffer weights = MemoryUtil.memAlloc(totalVertices * 16);
-        ByteBuffer normals = MemoryUtil.memAlloc(totalVertices * 16);
-        ByteBuffer offsets = MemoryUtil.memAlloc(totalVertices * 16);
-        ByteBuffer vzNodes = MemoryUtil.memAlloc(totalVertices * 4);
+    private void requireNode(int index) {
+        // Shader converts float indices with int(value + 0.5).
+        if (index < 0 || index >= maxNodeCount || index >= (1 << 23)) {
+            throw new IllegalArgumentException("Invalid rig node " + index);
+        }
+        requiredNodes = Math.max(requiredNodes, index + 1);
+    }
 
+    private void createRigStreams(FlexbodyContainer flex) {
+        ByteBuffer weights = null, normals = null, offsets = null, vzNodes = null;
         try {
+            weights = MemoryUtil.memAlloc(totalVertices * 16);
+            normals = MemoryUtil.memAlloc(totalVertices * 16);
+            offsets = MemoryUtil.memAlloc(totalVertices * 16);
+            vzNodes = MemoryUtil.memAlloc(totalVertices * 4);
             for (int i = 0; i < totalVertices; i++) {
                 boolean usesDeformBasis = flex.vUseCrossZ[i] || flex.vVzNode[i] >= 0;
+                requireNode(flex.vCenterNode[i]);
+                if (usesDeformBasis) {
+                    requireNode(flex.vVxNode[i]);
+                    requireNode(flex.vVyNode[i]);
+                    if (flex.vVzNode[i] >= 0) requireNode(flex.vVzNode[i]);
+                }
                 weights.putFloat(flex.vWeightX[i]);
                 weights.putFloat(flex.vWeightY[i]);
                 weights.putFloat(flex.vWeightZ[i]);
@@ -432,10 +467,14 @@ public class ComputeSkinningPipeline {
         for (int mesh = 0; mesh < flex.meshCount; mesh++) {
             DaeMeshLoader.RawGeometry geometry = findGeometry(flex, mesh);
             if (geometry != null) {
-                totalIndexCount += geometry.indexCount;
+                if (geometry.indexCount < 0 || geometry.indexCount > geometry.indices.length) {
+                    throw new IllegalArgumentException("Invalid mesh index count");
+                }
+                totalIndexCount = Math.addExact(totalIndexCount, geometry.indexCount);
             }
         }
 
+        Math.multiplyExact(totalIndexCount, VertexFormats.POSITION_COLOR_TEXTURE_OVERLAY_LIGHT_NORMAL.getVertexSizeByte());
         int[] combined = new int[totalIndexCount];
         int indexOffset = 0;
         int vertexOffset = 0;
@@ -444,8 +483,12 @@ public class ComputeSkinningPipeline {
             if (geometry == null) {
                 continue;
             }
+            if (geometry.vertexCount < 0 || geometry.vertexCount > totalVertices - vertexOffset) {
+                throw new IllegalArgumentException("Invalid mesh vertex count");
+            }
             int geometryIndexStart = indexOffset;
             for (int index = 0; index < geometry.indexCount; index++) {
+                java.util.Objects.checkIndex(geometry.indices[index], geometry.vertexCount);
                 combined[indexOffset++] = vertexOffset + geometry.indices[index];
             }
             subMeshRanges.addAll(rebaseSubMeshRanges(
@@ -503,7 +546,7 @@ public class ComputeSkinningPipeline {
         int bytesPerIndex = indexType == VertexFormat.IndexType.SHORT
                 ? Short.BYTES
                 : Integer.BYTES;
-        int byteCount = indices.length * bytesPerIndex;
+        int byteCount = Math.multiplyExact(indices.length, bytesPerIndex);
 
         try (BufferAllocator allocator = new BufferAllocator(byteCount)) {
             long address = allocator.allocate(byteCount);
@@ -566,7 +609,7 @@ public class ComputeSkinningPipeline {
             long renderMoment
     ) {
         RenderSystem.assertOnRenderThread();
-        if (state != State.READY || activeNodes <= 0) {
+        if (state != State.READY || activeNodes <= 0 || feedbackInUse()) {
             return false;
         }
         if (hasValidOutput && lastRenderMoment == renderMoment) {
@@ -574,8 +617,17 @@ public class ComputeSkinningPipeline {
         }
 
         try {
-            ensureNodeCapacity(activeNodes);
-            uploadNodes(interpX, interpY, interpZ, activeNodes);
+            if (activeNodes < requiredNodes || activeNodes > interpX.length
+                    || activeNodes > interpY.length || activeNodes > interpZ.length) {
+                throw new IllegalArgumentException("Invalid active node count " + activeNodes);
+            }
+            int previousBuffer = GL11.glGetInteger(GL31.GL_TEXTURE_BUFFER);
+            try {
+                ensureNodeCapacity(activeNodes);
+                uploadNodes(interpX, interpY, interpZ, activeNodes);
+            } finally {
+                GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, previousBuffer);
+            }
             runTransformFeedback();
             hasValidOutput = true;
             lastRenderMoment = renderMoment;
@@ -584,6 +636,7 @@ public class ComputeSkinningPipeline {
             Tawami.LOGGER.error("GPU soft-body skinning failed; this vehicle will no longer be rendered", exception);
             hasValidOutput = false;
             state = State.FAILED;
+            releaseGlResources();
             return false;
         }
     }
@@ -593,19 +646,15 @@ public class ComputeSkinningPipeline {
             return;
         }
 
-        int newCapacity = Math.max(activeNodes, maxNodeCount * 2);
-        int maxTextureBufferTexels = GL11.glGetInteger(GL31.GL_MAX_TEXTURE_BUFFER_SIZE);
-        if (newCapacity > maxTextureBufferTexels) {
+        int limit = Math.min(Integer.MAX_VALUE / 16, GL11.glGetInteger(GL31.GL_MAX_TEXTURE_BUFFER_SIZE));
+        if (activeNodes > limit) {
             throw new IllegalStateException("Vehicle node count exceeds GPU texture-buffer capacity");
         }
-
+        int newCapacity = Math.min(limit, Math.max(activeNodes, maxNodeCount * 2));
+        ByteBuffer replacement = MemoryUtil.memAlloc(newCapacity * 16);
         MemoryUtil.memFree(nodeUploadBuffer);
-        nodeUploadBuffer = MemoryUtil.memAlloc(newCapacity * 16);
+        nodeUploadBuffer = replacement;
         maxNodeCount = newCapacity;
-
-        GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, nodeBuffer);
-        GL15.glBufferData(GL31.GL_TEXTURE_BUFFER, (long) maxNodeCount * 16, GL15.GL_STREAM_DRAW);
-        GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
     }
 
     private void uploadNodes(float[] interpX, float[] interpY, float[] interpZ, int activeNodes) {
@@ -624,6 +673,13 @@ public class ComputeSkinningPipeline {
         GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
     }
 
+    private static boolean feedbackInUse() {
+        // Only transform_feedback2 and later expose the active flag.
+        var caps = GL.getCapabilities();
+        return (caps.OpenGL40 || caps.GL_ARB_transform_feedback2)
+                && GL11.glGetBoolean(GL40.GL_TRANSFORM_FEEDBACK_BUFFER_ACTIVE);
+    }
+
     private void runTransformFeedback() {
         int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int previousVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
@@ -631,9 +687,11 @@ public class ComputeSkinningPipeline {
         int previousTransformFeedbackBuffer = GL30.glGetIntegeri(
                 GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING, 0
         );
+        int genericFeedback = GL11.glGetInteger(GL30.GL_TRANSFORM_FEEDBACK_BUFFER_BINDING);
+        long start = GL32.glGetInteger64i(GL30.GL_TRANSFORM_FEEDBACK_BUFFER_START, 0);
+        long size = GL32.glGetInteger64i(GL30.GL_TRANSFORM_FEEDBACK_BUFFER_SIZE, 0);
         boolean rasterizerDiscardWasEnabled = GL11.glIsEnabled(GL30.GL_RASTERIZER_DISCARD);
-        boolean transformFeedbackActive = false;
-        int[] previousTextureBindings = new int[5];
+        int[] previousTextureBindings = {-1, -1, -1, -1, -1};
 
         try {
             bindTextureBuffer(TEXTURE_UNIT_WEIGHTS, rigTextures[0], previousTextureBindings);
@@ -647,26 +705,26 @@ public class ComputeSkinningPipeline {
             GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 0, customPosNormVbo);
             GL11.glEnable(GL30.GL_RASTERIZER_DISCARD);
             GL30.glBeginTransformFeedback(GL11.GL_POINTS);
-            transformFeedbackActive = true;
-            GL11.glDrawArrays(GL11.GL_POINTS, 0, totalVertices);
-            GL30.glEndTransformFeedback();
-            transformFeedbackActive = false;
-        } finally {
-            if (transformFeedbackActive) {
+            try {
+                GL11.glDrawArrays(GL11.GL_POINTS, 0, totalVertices);
+            } finally {
                 GL30.glEndTransformFeedback();
             }
+        } finally {
             if (!rasterizerDiscardWasEnabled) {
                 GL11.glDisable(GL30.GL_RASTERIZER_DISCARD);
             }
-            GL30.glBindBufferBase(
-                    GL30.GL_TRANSFORM_FEEDBACK_BUFFER,
-                    0,
-                    previousTransformFeedbackBuffer
-            );
+            if (previousTransformFeedbackBuffer != 0 && size > 0) {
+                GL30.glBindBufferRange(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 0, previousTransformFeedbackBuffer, start, size);
+            } else {
+                GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 0, previousTransformFeedbackBuffer);
+            }
+            GL15.glBindBuffer(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, genericFeedback);
             GL30.glBindVertexArray(previousVao);
             GL20.glUseProgram(previousProgram);
 
             for (int unit = 0; unit < previousTextureBindings.length; unit++) {
+                if (previousTextureBindings[unit] == -1) continue;
                 GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
                 GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, previousTextureBindings[unit]);
             }
@@ -778,16 +836,16 @@ public class ComputeSkinningPipeline {
     }
 
     public void free() {
+        if (!RenderSystem.isOnRenderThread()) {
+            RenderSystem.recordRenderCall(this::free);
+            return;
+        }
         if (state == State.CLOSED) {
             return;
         }
         state = State.CLOSED;
         hasValidOutput = false;
-        if (RenderSystem.isOnRenderThread()) {
-            releaseGlResources();
-        } else {
-            RenderSystem.recordRenderCall(this::releaseGlResources);
-        }
+        releaseGlResources();
     }
 
     private void releaseGlResources() {
