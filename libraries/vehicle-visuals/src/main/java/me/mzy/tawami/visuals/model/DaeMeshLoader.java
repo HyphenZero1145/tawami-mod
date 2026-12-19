@@ -10,7 +10,9 @@ import org.joml.Vector3f;
 import org.lwjgl.assimp.*;
 import org.lwjgl.PointerBuffer;
 
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.InputStream;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -104,6 +106,8 @@ public class DaeMeshLoader {
     private static final String[] NAME_ATTRIBUTES = {"name=\"", "id=\""};
     /** Roots of the most recent require call, for late resolveMesh misses. */
     private static List<File> activeRoots = List.of();
+    /** Flipped once if LWJGL's native Assimp library fails to load (e.g. Android missing libstdc++.so.6). */
+    private static volatile boolean assimpUnavailable = false;
 
     public static String cleanIdentifier(String name) {
         if (name == null || name.isEmpty()) return "";
@@ -355,16 +359,37 @@ public class DaeMeshLoader {
         state.imported.add(entry.entryName());
         long fileStart = LoadTiming.start();
         try {
-            Path path = entry.materializeForAssimp();
-            try {
-                loadMeshUsingAssimp(path.toString(), namespace);
-            } finally {
-                entry.deleteTemp();
+            if (!assimpUnavailable) {
+                Path path = entry.materializeForAssimp();
+                try {
+                    loadMeshUsingAssimp(path.toString(), namespace);
+                } catch (LinkageError e) {
+                    if (!assimpUnavailable) {
+                        assimpUnavailable = true;
+                        System.err.println("  [dae] Native Assimp unavailable (" + e.getMessage()
+                                + "), falling back to pure-Java COLLADA loader");
+                    }
+                    loadMeshUsingPureJava(path, namespace);
+                } finally {
+                    entry.deleteTemp();
+                }
+            } else {
+                loadMeshUsingPureJava(entry, namespace);
             }
         } catch (Exception e) {
-            System.err.println("Failed to load DAE asset: " + entry.sourceAddress());
+            System.err.println("Failed to load DAE asset: " + entry.sourceAddress() + " (" + e.getMessage() + ")");
         }
         LoadTiming.log("  [dae] " + entry.logicalPath() + " total", fileStart);
+    }
+
+    private static void loadMeshUsingPureJava(ResolvedEntry entry, String namespace) throws Exception {
+        try (InputStream in = new BufferedInputStream(entry.open(), 65536)) {
+            MESH_CACHE.putAll(PureJavaColladaLoader.parse(in, namespace));
+        }
+    }
+
+    static void loadMeshUsingPureJava(Path filePath, String namespace) throws Exception {
+        MESH_CACHE.putAll(PureJavaColladaLoader.parse(filePath, namespace));
     }
 
     private static NamespaceState stateFor(String namespace) {
@@ -434,7 +459,7 @@ public class DaeMeshLoader {
         return geometry != null ? geometry : MESH_CACHE.get(COMMON + ":" + meshName);
     }
 
-    private static void loadMeshUsingAssimp(String filePath, String namespace) {
+    static void loadMeshUsingAssimp(String filePath, String namespace) {
         int postProcessingFlags =
                 Assimp.aiProcess_Triangulate |              // 切分为三角形
                         Assimp.aiProcess_GenSmoothNormals |         // 生成平滑着色法线
@@ -677,7 +702,7 @@ public class DaeMeshLoader {
         }
     }
 
-    private static void orthonormalizeObjectAxes(Vector3f x, Vector3f y, Vector3f authoredZ) {
+    static void orthonormalizeObjectAxes(Vector3f x, Vector3f y, Vector3f authoredZ) {
         if (x.lengthSquared() <= 1.0e-12f || y.lengthSquared() <= 1.0e-12f) {
             x.set(1.0f, 0.0f, 0.0f);
             y.set(0.0f, 1.0f, 0.0f);
