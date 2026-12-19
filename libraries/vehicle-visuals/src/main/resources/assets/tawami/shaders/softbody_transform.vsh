@@ -1,11 +1,13 @@
 #version 150 core
 
-// Rig data is split into texture buffers so each stream preserves the OpenGL
-// 3.2 minimum capacity of at least 65,536 render vertices.
-uniform samplerBuffer uRigWeights;
-uniform samplerBuffer uRigNormals;
-uniform samplerBuffer uRigOffsets;
-uniform samplerBuffer uRigVz;
+// Per-vertex rig data arrives as vertex attributes from a static VBO so render
+// vertex counts are not capped by OpenGL 3.2 / GLES 3.2's 65,536 minimum
+// GL_MAX_TEXTURE_BUFFER_SIZE. Only the compact physics node table uses a TBO.
+in vec4 aRigWeights;
+in vec4 aRigNormals;
+in vec4 aRigOffsets;
+in float aRigVz;
+
 uniform samplerBuffer uPhysicsNodes;
 
 out vec3 tfPosition;
@@ -17,11 +19,10 @@ const float CROSS_COLLAPSE_FADE_START = 0.05;
 const float CROSS_COLLAPSE_FADE_END = 0.25;
 
 void main() {
-    int id = gl_VertexID;
-    vec4 weightsAndCenter = texelFetch(uRigWeights, id);
-    vec4 normalWeightsAndVx = texelFetch(uRigNormals, id);
-    vec4 staticOffsetAndVy = texelFetch(uRigOffsets, id);
-    float vzNodeValue = texelFetch(uRigVz, id).x;
+    vec4 weightsAndCenter = aRigWeights;
+    vec4 normalWeightsAndVx = aRigNormals;
+    vec4 staticOffsetAndVy = aRigOffsets;
+    float vzNodeValue = aRigVz;
     int vzNode = int(vzNodeValue + 0.5);
 
     vec3 weights = weightsAndCenter.xyz;

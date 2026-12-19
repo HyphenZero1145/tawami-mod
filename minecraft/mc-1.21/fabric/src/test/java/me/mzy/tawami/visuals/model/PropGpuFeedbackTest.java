@@ -56,6 +56,39 @@ public class PropGpuFeedbackTest {
         }
     }
 
+    @Test void hiddenOpenGl32SkinsMoreThan65536VerticesViaVboRigAttributes() throws Exception {
+        if (!Boolean.getBoolean("tawami.propGpu")) {
+            Assumptions.abort("Opt-in GPU test: rerun with -Dtawami.propGpu=true");
+        }
+        int vertexCount = 70_000;
+        FlexbodyContainer rig = new FlexbodyContainer();
+        rig.allocateSkinningBuffers(vertexCount);
+        for (int i = 0; i < vertexCount; i++) {
+            rig.vCenterNode[i] = 0; rig.vVxNode[i] = 1; rig.vVyNode[i] = 2; rig.vVzNode[i] = -1;
+            rig.vUseCrossZ[i] = true;
+            rig.vRestCrossLength[i] = 1;
+            rig.vWeightX[i] = (i % 3 == 1) ? 1 : 0;
+            rig.vWeightY[i] = (i % 3 == 2) ? 1 : 0;
+            rig.vWeightZ[i] = 0;
+            rig.vNormWeightZ[i] = 1;
+        }
+        float[] x = {2, 2, 1, 2};
+        float[] y = {3, 4, 3, 3};
+        float[] z = {4, 4, 4, 5};
+        try (FeedbackRunner runner = new FeedbackRunner()) {
+            float[] result = runner.run(rig, x, y, z, vertexCount);
+            assertEquals(vertexCount * 6, result.length);
+            int last = vertexCount - 1; // 69999 % 3 == 0 -> center node (2, 3, 4), normal (0, 0, 1)
+            assertEquals(2f, result[last * 6], 2e-5f);
+            assertEquals(3f, result[last * 6 + 1], 2e-5f);
+            assertEquals(4f, result[last * 6 + 2], 2e-5f);
+            assertEquals(0f, result[last * 6 + 3], 2e-5f);
+            assertEquals(0f, result[last * 6 + 4], 2e-5f);
+            assertEquals(1f, result[last * 6 + 5], 2e-5f);
+            assertEquals(GL11.GL_NO_ERROR, GL11.glGetError(), "OpenGL error after 70k-vertex feedback readback");
+        }
+    }
+
     private static FlexbodyContainer triangleRig() {
         FlexbodyContainer f = new FlexbodyContainer();
         f.allocateSkinningBuffers(3);
@@ -117,35 +150,41 @@ public class PropGpuFeedbackTest {
             int[] nodeRefs = nodeReferences(f, count);
             for (int n : nodeRefs) if (n >= nodes) throw new IllegalArgumentException("Rig references node " + n + " but only " + nodes + " positions supplied");
 
-            ByteBuffer weights = MemoryUtil.memAlloc(count * 16), normals = MemoryUtil.memAlloc(count * 16);
-            ByteBuffer offsets = MemoryUtil.memAlloc(count * 16), vz = MemoryUtil.memAlloc(count * 4);
+            int stride = 13 * Float.BYTES;
+            ByteBuffer rigData = MemoryUtil.memAlloc(Math.multiplyExact(count, stride));
             ByteBuffer nodeData = MemoryUtil.memAlloc(nodes * 16);
             ByteBuffer output = MemoryUtil.memAlloc(count * 24);
             try {
                 for (int i=0;i<count;i++) {
                     boolean deform = f.vUseCrossZ[i] || f.vVzNode[i] >= 0;
-                    weights.putFloat(f.vWeightX[i]).putFloat(f.vWeightY[i]).putFloat(f.vWeightZ[i]).putFloat(f.vCenterNode[i]);
-                    normals.putFloat(f.vNormWeightX[i]).putFloat(f.vNormWeightY[i]).putFloat(f.vNormWeightZ[i]).putFloat(deform ? f.vVxNode[i] : -1);
-                    offsets.putFloat(deform ? f.vRestCrossLength[i] : f.skinnedPosX[i]).putFloat(deform ? 0 : f.skinnedPosY[i]).putFloat(deform ? 0 : f.skinnedPosZ[i]).putFloat(deform ? f.vVyNode[i] : -1);
-                    vz.putFloat(f.vVzNode[i]);
+                    rigData.putFloat(f.vWeightX[i]).putFloat(f.vWeightY[i]).putFloat(f.vWeightZ[i]).putFloat(f.vCenterNode[i]);
+                    rigData.putFloat(f.vNormWeightX[i]).putFloat(f.vNormWeightY[i]).putFloat(f.vNormWeightZ[i]).putFloat(deform ? f.vVxNode[i] : -1);
+                    rigData.putFloat(deform ? f.vRestCrossLength[i] : f.skinnedPosX[i]).putFloat(deform ? 0 : f.skinnedPosY[i]).putFloat(deform ? 0 : f.skinnedPosZ[i]).putFloat(deform ? f.vVyNode[i] : -1);
+                    rigData.putFloat(f.vVzNode[i]);
                 }
                 for (int i=0;i<nodes;i++) nodeData.putFloat(x[i]).putFloat(y[i]).putFloat(z[i]).putFloat(0);
-                weights.flip(); normals.flip(); offsets.flip(); vz.flip(); nodeData.flip();
-                int[] rigTex = {stream(weights, GL30.GL_RGBA32F), stream(normals, GL30.GL_RGBA32F), stream(offsets, GL30.GL_RGBA32F), stream(vz, GL30.GL_R32F)};
+                rigData.flip(); nodeData.flip();
+                int rigVbo = GL15.glGenBuffers(); buffers.add(rigVbo);
+                GL30.glBindVertexArray(vao);
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, rigVbo);
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, rigData, GL15.GL_STATIC_DRAW);
+                bindAttrib("aRigWeights", 4, stride, 0L);
+                bindAttrib("aRigNormals", 4, stride, 16L);
+                bindAttrib("aRigOffsets", 4, stride, 32L);
+                bindAttrib("aRigVz", 1, stride, 48L);
+                GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+
                 int nodeTex = stream(nodeData, GL30.GL_RGBA32F);
                 int out = GL15.glGenBuffers(); buffers.add(out);
                 GL15.glBindBuffer(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, out);
                 GL15.glBufferData(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, (long)count*24, GL15.GL_STREAM_READ);
                 GL15.glBindBuffer(GL30.GL_TRANSFORM_FEEDBACK_BUFFER, 0);
-                int[] units = {0,1,2,3,4};
-                int[] tex = {rigTex[0],rigTex[1],rigTex[2],rigTex[3],nodeTex};
                 GL20.glUseProgram(program);
-                String[] uniforms = {"uRigWeights","uRigNormals","uRigOffsets","uRigVz","uPhysicsNodes"};
-                for(int i=0;i<units.length;i++) {
-                    int loc=GL20.glGetUniformLocation(program, uniforms[i]);
-                    if(loc<0) throw new IllegalStateException("Missing shader uniform " + uniforms[i]);
-                    GL20.glUniform1i(loc, units[i]); GL13.glActiveTexture(GL13.GL_TEXTURE0+units[i]); GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER,tex[i]);
-                }
+                int nodeLoc = GL20.glGetUniformLocation(program, "uPhysicsNodes");
+                if (nodeLoc < 0) throw new IllegalStateException("Missing shader uniform uPhysicsNodes");
+                GL20.glUniform1i(nodeLoc, 0);
+                GL13.glActiveTexture(GL13.GL_TEXTURE0);
+                GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, nodeTex);
                 GL30.glBindVertexArray(vao);
                 GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER,0,out);
                 GL11.glEnable(GL30.GL_RASTERIZER_DISCARD);
@@ -160,10 +199,17 @@ public class PropGpuFeedbackTest {
                 if (GL11.glGetError()!=GL11.GL_NO_ERROR) throw new IllegalStateException("OpenGL error in transform feedback");
                 FloatBuffer floats=output.asFloatBuffer(); float[] result=new float[count*6]; floats.get(result); return result;
             } finally {
-                MemoryUtil.memFree(weights); MemoryUtil.memFree(normals); MemoryUtil.memFree(offsets); MemoryUtil.memFree(vz); MemoryUtil.memFree(nodeData); MemoryUtil.memFree(output);
-                for (int i=0;i<5;i++) { GL13.glActiveTexture(GL13.GL_TEXTURE0+i); GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER,0); }
-                GL13.glActiveTexture(GL13.GL_TEXTURE0); GL30.glBindVertexArray(0); GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER,0,0); GL20.glUseProgram(0);
+                MemoryUtil.memFree(rigData); MemoryUtil.memFree(nodeData); MemoryUtil.memFree(output);
+                GL13.glActiveTexture(GL13.GL_TEXTURE0); GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER,0);
+                GL30.glBindVertexArray(0); GL30.glBindBufferBase(GL30.GL_TRANSFORM_FEEDBACK_BUFFER,0,0); GL20.glUseProgram(0);
             }
+        }
+
+        private void bindAttrib(String name, int size, int stride, long offset) {
+            int loc = GL20.glGetAttribLocation(program, name);
+            if (loc < 0) throw new IllegalStateException("Missing shader attribute " + name);
+            GL20.glEnableVertexAttribArray(loc);
+            GL20.glVertexAttribPointer(loc, size, GL11.GL_FLOAT, false, stride, offset);
         }
 
         private static int inferRequiredNodes(FlexbodyContainer f,int count) { int max=0; int[] refs=nodeReferences(f,count); for(int v:refs) max=Math.max(max,v+1); return max; }
