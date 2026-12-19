@@ -37,6 +37,9 @@ not included. This is not a claim that development was historically clean-room.
   for omitted advanced fields too (autoCouplingLockRadius 0.025 m,
   autoCouplingSpeed 0.3 m/s). This is a present project choice. The original
   selection is unverified, as are native advanced controller defaults.
+- Turbo shaft model: [the model notes](docs/MODELS.md#turbo) distinguish the
+  torque-balance derivation from modeling choices and calibration against
+  observed outputs. The observations do not uniquely determine the model.
 - Physics and powertrain: original project designs and mathematical solvers.
   `ImplicitCouplingSolver` specifically uses Zhengyi Miao's MIT KinetiForgeVehicles
   `VehicleClutchComponent.cpp:GetTorqueSpringModel`; its method attribution remains
