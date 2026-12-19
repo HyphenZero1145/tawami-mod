@@ -29,4 +29,13 @@ class ComputeSkinningCapabilitiesTest {
         assertThrows(IllegalStateException.class,
                 () -> ComputeSkinningPipeline.validateCapabilities(true, 65_536, 0, 512));
     }
+
+    @Test
+    void acceptsDirectFallbackOnOpenGl31WithStandard2DTextureLimit() {
+        assertDoesNotThrow(() -> ComputeSkinningPipeline.validateDirectCapabilities(true, 4_096, 1, 2_048));
+        assertThrows(IllegalStateException.class,
+                () -> ComputeSkinningPipeline.validateDirectCapabilities(false, 4_096, 16, 512));
+        assertThrows(IllegalStateException.class,
+                () -> ComputeSkinningPipeline.validateDirectCapabilities(true, 128, 16, 512));
+    }
 }

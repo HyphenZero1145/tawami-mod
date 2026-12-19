@@ -89,6 +89,37 @@ public class PropGpuFeedbackTest {
         }
     }
 
+    @Test void hiddenOpenGl31DirectSkinningShaderCompilesAndLinksWithSharedCore() throws Exception {
+        if (!Boolean.getBoolean("tawami.propGpu")) {
+            Assumptions.abort("Opt-in GPU test: rerun with -Dtawami.propGpu=true");
+        }
+        try (FeedbackRunner ignored = new FeedbackRunner()) {
+            String vert;
+            String frag;
+            try (InputStream vIn = PropGpuFeedbackTest.class.getResourceAsStream("/assets/tawami/shaders/softbody_direct.vsh");
+                 InputStream fIn = PropGpuFeedbackTest.class.getResourceAsStream("/assets/tawami/shaders/softbody_direct.fsh")) {
+                assertNotNull(vIn, "Missing softbody_direct.vsh");
+                assertNotNull(fIn, "Missing softbody_direct.fsh");
+                vert = new String(vIn.readAllBytes(), StandardCharsets.UTF_8);
+                frag = new String(fIn.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            int directProgram = TransformFeedbackShaderLoader.compileGraphicsProgram(vert, frag);
+            try {
+                for (String attr : new String[]{"aRigWeights", "aRigNormals", "aRigOffsets", "aRigVz", "aUv0"}) {
+                    assertTrue(GL20.glGetAttribLocation(directProgram, attr) >= 0, "Missing attr " + attr);
+                }
+                for (String uniform : new String[]{
+                        "uPhysicsNodes2D", "uModelViewMat", "uProjMat",
+                        "uSampler0", "uSampler2", "uColorModulator", "uLightUV", "uAlphaCutoff"}) {
+                    assertTrue(GL20.glGetUniformLocation(directProgram, uniform) >= 0, "Missing uniform " + uniform);
+                }
+                assertEquals(GL11.GL_NO_ERROR, GL11.glGetError(), "OpenGL error compiling direct skinning shader");
+            } finally {
+                GL20.glDeleteProgram(directProgram);
+            }
+        }
+    }
+
     private static FlexbodyContainer triangleRig() {
         FlexbodyContainer f = new FlexbodyContainer();
         f.allocateSkinningBuffers(3);

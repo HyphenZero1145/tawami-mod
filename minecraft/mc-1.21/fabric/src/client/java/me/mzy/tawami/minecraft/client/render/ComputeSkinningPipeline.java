@@ -19,9 +19,11 @@ import net.minecraft.client.render.VertexFormatElement;
 import net.minecraft.client.render.VertexFormats;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
 import org.lwjgl.opengl.GL32;
@@ -52,6 +54,11 @@ public class ComputeSkinningPipeline {
         READY,
         FAILED,
         CLOSED
+    }
+
+    private enum Mode {
+        TRANSFORM_FEEDBACK,
+        DIRECT_DRAW
     }
 
     /**
@@ -170,7 +177,12 @@ public class ComputeSkinningPipeline {
     }
 
     private static final int RIG_VERTEX_STRIDE_BYTES = 13 * Float.BYTES;
+    private static final int DIRECT_RIG_VERTEX_STRIDE_BYTES = 15 * Float.BYTES;
     private static final int TEXTURE_UNIT_NODES = 0;
+    static final int DIRECT_NODE_TEXTURE_WIDTH = 256;
+    private static final int DIRECT_UNIT_DIFFUSE = 0;
+    private static final int DIRECT_UNIT_LIGHTMAP = 1;
+    private static final int DIRECT_UNIT_NODES = 2;
 
     private VertexBuffer mcVbo;
     private int customPosNormVbo = -1;
@@ -180,6 +192,18 @@ public class ComputeSkinningPipeline {
     private int nodeTexture = -1;
     private int transformProgramId = -1;
     private int transformVao = -1;
+
+    private int directProgramId = -1;
+    private int directVao = -1;
+    private int directEbo = -1;
+    private int nodeTexture2D = -1;
+    private int nodeTexture2DHeight;
+    private int directModelViewLoc = -1;
+    private int directProjLoc = -1;
+    private int directColorLoc = -1;
+    private int directLightUvLoc = -1;
+    private int directAlphaCutoffLoc = -1;
+    private final float[] matrixScratch = new float[16];
 
     private int totalVertices;
     private int totalIndexCount;
@@ -191,6 +215,7 @@ public class ComputeSkinningPipeline {
     private ByteBuffer nodeUploadBuffer;
 
     private int requiredNodes;
+    private Mode mode = Mode.TRANSFORM_FEEDBACK;
     private State state = State.NEW;
     private boolean hasValidOutput;
     private long lastRenderMoment = Long.MIN_VALUE;
@@ -201,9 +226,6 @@ public class ComputeSkinningPipeline {
             return state == State.READY;
         }
 
-        if (feedbackInUse()) {
-            return false;
-        }
         totalVertices = flex.totalVertexCount;
         maxNodeCount = Math.max(1, requestedNodeCapacity);
         if (totalVertices <= 0) {
@@ -212,23 +234,47 @@ public class ComputeSkinningPipeline {
         }
 
         int array = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING);
+        int elementArray = GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING);
         int vao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
-        int buffer = GL11.glGetInteger(GL31.GL_TEXTURE_BUFFER);
-        int texture = GL11.glGetInteger(GL31.GL_TEXTURE_BINDING_BUFFER);
+        int activeTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        int tex2D = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        boolean hasGl31 = GL.getCapabilities().OpenGL31;
+        int buffer = hasGl31 ? GL11.glGetInteger(GL31.GL_TEXTURE_BUFFER) : 0;
+        int texture = hasGl31 ? GL11.glGetInteger(GL31.GL_TEXTURE_BINDING_BUFFER) : 0;
+        boolean forceDirect = Boolean.getBoolean("tawami.forceDirectGpuSkinning");
+
         try {
-            validateCapabilities();
-            Math.multiplyExact(totalVertices, RIG_VERTEX_STRIDE_BYTES);
-            Math.multiplyExact(maxNodeCount, 16);
-            transformProgramId = TransformFeedbackShaderLoader.compile(loadShaderSource());
-            configureSamplerUnits();
-            transformVao = GL30.glGenVertexArrays();
-            createRigVertexBuffer(flex);
-            createNodeStream();
-            createMinecraftVertexBuffer(flex);
-            createOutputBufferAndConfigureVertexArray();
+            if (!forceDirect) {
+                if (feedbackInUse()) {
+                    return false;
+                }
+                try {
+                    initTransformFeedbackPath(flex);
+                    mode = Mode.TRANSFORM_FEEDBACK;
+                    state = State.READY;
+                    Tawami.LOGGER.info(
+                            "Initialized OpenGL 3.2 GPU skinning for {} vertices on {} / {} ({})",
+                            totalVertices,
+                            GL11.glGetString(GL11.GL_VENDOR),
+                            GL11.glGetString(GL11.GL_RENDERER),
+                            GL11.glGetString(GL11.GL_VERSION)
+                    );
+                    return true;
+                } catch (RuntimeException | IOException tfException) {
+                    Tawami.LOGGER.warn(
+                            "OpenGL 3.2 Transform Feedback skinning unavailable ({}); trying OpenGL 3.1 single-pass GPU skinning fallback",
+                            tfException.getMessage()
+                    );
+                    releaseGlResources();
+                    requiredNodes = 0;
+                }
+            }
+
+            initDirectDrawPath(flex);
+            mode = Mode.DIRECT_DRAW;
             state = State.READY;
             Tawami.LOGGER.info(
-                    "Initialized OpenGL 3.2 GPU skinning for {} vertices on {} / {} ({})",
+                    "Initialized OpenGL 3.1 single-pass GPU skinning for {} vertices on {} / {} ({})",
                     totalVertices,
                     GL11.glGetString(GL11.GL_VENDOR),
                     GL11.glGetString(GL11.GL_RENDERER),
@@ -247,9 +293,52 @@ public class ComputeSkinningPipeline {
         } finally {
             GL30.glBindVertexArray(vao);
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, array);
-            GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, buffer);
-            GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, texture);
+            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementArray);
+            GL13.glActiveTexture(activeTexture);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex2D);
+            if (hasGl31) {
+                GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, buffer);
+                GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, texture);
+            }
         }
+    }
+
+    private void initTransformFeedbackPath(FlexbodyContainer flex) throws IOException {
+        validateCapabilities();
+        Math.multiplyExact(totalVertices, RIG_VERTEX_STRIDE_BYTES);
+        Math.multiplyExact(maxNodeCount, 16);
+        transformProgramId = TransformFeedbackShaderLoader.compile(
+                loadShaderSource("/assets/tawami/shaders/softbody_transform.vsh"));
+        configureSamplerUnits();
+        transformVao = GL30.glGenVertexArrays();
+        createRigVertexBuffer(flex);
+        createNodeStream();
+        createMinecraftVertexBuffer(flex);
+        createOutputBufferAndConfigureVertexArray();
+    }
+
+    private void initDirectDrawPath(FlexbodyContainer flex) throws IOException {
+        validateDirectCapabilities();
+        Math.multiplyExact(totalVertices, DIRECT_RIG_VERTEX_STRIDE_BYTES);
+        int rows = directNodeTextureHeight(maxNodeCount);
+        Math.multiplyExact(Math.multiplyExact(DIRECT_NODE_TEXTURE_WIDTH, rows), 16);
+
+        directProgramId = TransformFeedbackShaderLoader.compileGraphicsProgram(
+                loadShaderSource("/assets/tawami/shaders/softbody_direct.vsh"),
+                loadShaderSource("/assets/tawami/shaders/softbody_direct.fsh")
+        );
+        configureDirectUniforms();
+
+        int[] indices = buildCombinedIndices(flex);
+        if (indices.length < totalVertices) {
+            throw new IllegalStateException("Indexed vehicle mesh contains unused render vertices");
+        }
+        indexType = VertexFormat.IndexType.smallestFor(indices.length);
+        indexSizeBytes = indexType.size;
+
+        directVao = GL30.glGenVertexArrays();
+        createDirectRigAndIndexBuffers(flex, indices);
+        createNodeTexture2D(rows);
     }
 
     public boolean isReady() {
@@ -299,14 +388,84 @@ public class ComputeSkinningPipeline {
         }
     }
 
-    private String loadShaderSource() throws IOException {
-        String path = "/assets/tawami/shaders/softbody_transform.vsh";
+    private void validateDirectCapabilities() {
+        validateDirectCapabilities(
+                GL.getCapabilities().OpenGL31,
+                GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE),
+                GL11.glGetInteger(GL20.GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS),
+                maxNodeCount
+        );
+    }
+
+    static int directNodeTextureHeight(int nodeCount) {
+        return Math.max(1, (Math.max(1, nodeCount) + DIRECT_NODE_TEXTURE_WIDTH - 1) / DIRECT_NODE_TEXTURE_WIDTH);
+    }
+
+    static void validateDirectCapabilities(
+            boolean openGl31,
+            int maxTextureSize,
+            int vertexTextureUnits,
+            int requiredNodeTexels
+    ) {
+        if (!openGl31) {
+            throw new IllegalStateException("Direct GPU skinning fallback requires at least OpenGL 3.1");
+        }
+        int requiredRows = directNodeTextureHeight(requiredNodeTexels);
+        if (maxTextureSize < DIRECT_NODE_TEXTURE_WIDTH || requiredRows > maxTextureSize) {
+            throw new IllegalStateException("Vehicle node texture (" + DIRECT_NODE_TEXTURE_WIDTH + "x" + requiredRows
+                    + ") exceeds GPU max texture size " + maxTextureSize);
+        }
+        if (vertexTextureUnits < 1) {
+            throw new IllegalStateException("Direct GPU skinning requires at least one vertex texture unit, but this GPU supports "
+                    + vertexTextureUnits);
+        }
+    }
+
+    private String loadShaderSource(String path) throws IOException {
         try (InputStream stream = getClass().getResourceAsStream(path)) {
             if (stream == null) {
                 throw new IOException("Missing shader resource " + path);
             }
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
+    }
+
+    private void configureDirectUniforms() {
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        try {
+            GL20.glUseProgram(directProgramId);
+            setProgramSampler(directProgramId, "uSampler0", DIRECT_UNIT_DIFFUSE);
+            setProgramSampler(directProgramId, "uSampler2", DIRECT_UNIT_LIGHTMAP);
+            setProgramSampler(directProgramId, "uPhysicsNodes2D", DIRECT_UNIT_NODES);
+            directModelViewLoc = requireUniformLocation(directProgramId, "uModelViewMat");
+            directProjLoc = requireUniformLocation(directProgramId, "uProjMat");
+            directColorLoc = requireUniformLocation(directProgramId, "uColorModulator");
+            directLightUvLoc = requireUniformLocation(directProgramId, "uLightUV");
+            directAlphaCutoffLoc = requireUniformLocation(directProgramId, "uAlphaCutoff");
+        } finally {
+            GL20.glUseProgram(previousProgram);
+        }
+    }
+
+    private void setProgramSampler(int programId, String name, int textureUnit) {
+        int location = requireUniformLocation(programId, name);
+        GL20.glUniform1i(location, textureUnit);
+    }
+
+    private int requireUniformLocation(int programId, String name) {
+        int location = GL20.glGetUniformLocation(programId, name);
+        if (location < 0) {
+            throw new IllegalStateException("Missing GPU skinning uniform " + name);
+        }
+        return location;
+    }
+
+    private int requireAttribLocation(int programId, String name) {
+        int location = GL20.glGetAttribLocation(programId, name);
+        if (location < 0) {
+            throw new IllegalStateException("Missing GPU skinning vertex attribute " + name);
+        }
+        return location;
     }
 
     private void configureSamplerUnits() {
@@ -328,11 +487,7 @@ public class ComputeSkinningPipeline {
     }
 
     private int requireAttribLocation(String name) {
-        int location = GL20.glGetAttribLocation(transformProgramId, name);
-        if (location < 0) {
-            throw new IllegalStateException("Missing GPU skinning vertex attribute " + name);
-        }
-        return location;
+        return requireAttribLocation(transformProgramId, name);
     }
 
     private void requireNode(int index) {
@@ -413,6 +568,103 @@ public class ComputeSkinningPipeline {
 
         GL11.glBindTexture(GL31.GL_TEXTURE_BUFFER, 0);
         GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
+    }
+
+    private void createDirectRigAndIndexBuffers(FlexbodyContainer flex, int[] indices) {
+        int weightsLocation = requireAttribLocation(directProgramId, "aRigWeights");
+        int normalsLocation = requireAttribLocation(directProgramId, "aRigNormals");
+        int offsetsLocation = requireAttribLocation(directProgramId, "aRigOffsets");
+        int vzLocation = requireAttribLocation(directProgramId, "aRigVz");
+        int uvLocation = requireAttribLocation(directProgramId, "aUv0");
+
+        ByteBuffer rigData = null;
+        ByteBuffer indexData = null;
+        try {
+            rigData = MemoryUtil.memAlloc(Math.multiplyExact(totalVertices, DIRECT_RIG_VERTEX_STRIDE_BYTES));
+            for (int i = 0; i < totalVertices; i++) {
+                boolean usesDeformBasis = flex.vUseCrossZ[i] || flex.vVzNode[i] >= 0;
+                requireNode(flex.vCenterNode[i]);
+                if (usesDeformBasis) {
+                    requireNode(flex.vVxNode[i]);
+                    requireNode(flex.vVyNode[i]);
+                    if (flex.vVzNode[i] >= 0) requireNode(flex.vVzNode[i]);
+                }
+                rigData.putFloat(flex.vWeightX[i]);
+                rigData.putFloat(flex.vWeightY[i]);
+                rigData.putFloat(flex.vWeightZ[i]);
+                rigData.putFloat(flex.vCenterNode[i]);
+
+                rigData.putFloat(flex.vNormWeightX[i]);
+                rigData.putFloat(flex.vNormWeightY[i]);
+                rigData.putFloat(flex.vNormWeightZ[i]);
+                rigData.putFloat(usesDeformBasis ? flex.vVxNode[i] : -1.0f);
+
+                rigData.putFloat(usesDeformBasis ? flex.vRestCrossLength[i] : flex.skinnedPosX[i]);
+                rigData.putFloat(usesDeformBasis ? 0.0f : flex.skinnedPosY[i]);
+                rigData.putFloat(usesDeformBasis ? 0.0f : flex.skinnedPosZ[i]);
+                rigData.putFloat(usesDeformBasis ? flex.vVyNode[i] : -1.0f);
+
+                rigData.putFloat(flex.vVzNode[i]);
+                rigData.putFloat(flex.uvU[i]);
+                rigData.putFloat(flex.uvV[i]);
+            }
+            rigData.flip();
+
+            int bytesPerIndex = indexType == VertexFormat.IndexType.SHORT ? Short.BYTES : Integer.BYTES;
+            indexData = MemoryUtil.memAlloc(Math.multiplyExact(indices.length, bytesPerIndex));
+            if (indexType == VertexFormat.IndexType.SHORT) {
+                for (int index : indices) {
+                    indexData.putShort((short) index);
+                }
+            } else {
+                for (int index : indices) {
+                    indexData.putInt(index);
+                }
+            }
+            indexData.flip();
+
+            rigVbo = GL15.glGenBuffers();
+            directEbo = GL15.glGenBuffers();
+            GL30.glBindVertexArray(directVao);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, rigVbo);
+            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, rigData, GL15.GL_STATIC_DRAW);
+
+            GL20.glEnableVertexAttribArray(weightsLocation);
+            GL20.glVertexAttribPointer(weightsLocation, 4, GL11.GL_FLOAT, false, DIRECT_RIG_VERTEX_STRIDE_BYTES, 0L);
+            GL20.glEnableVertexAttribArray(normalsLocation);
+            GL20.glVertexAttribPointer(normalsLocation, 4, GL11.GL_FLOAT, false, DIRECT_RIG_VERTEX_STRIDE_BYTES, 16L);
+            GL20.glEnableVertexAttribArray(offsetsLocation);
+            GL20.glVertexAttribPointer(offsetsLocation, 4, GL11.GL_FLOAT, false, DIRECT_RIG_VERTEX_STRIDE_BYTES, 32L);
+            GL20.glEnableVertexAttribArray(vzLocation);
+            GL20.glVertexAttribPointer(vzLocation, 1, GL11.GL_FLOAT, false, DIRECT_RIG_VERTEX_STRIDE_BYTES, 48L);
+            GL20.glEnableVertexAttribArray(uvLocation);
+            GL20.glVertexAttribPointer(uvLocation, 2, GL11.GL_FLOAT, false, DIRECT_RIG_VERTEX_STRIDE_BYTES, 52L);
+
+            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, directEbo);
+            GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indexData, GL15.GL_STATIC_DRAW);
+
+            GL30.glBindVertexArray(0);
+            GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0);
+            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
+        } finally {
+            MemoryUtil.memFree(rigData);
+            MemoryUtil.memFree(indexData);
+        }
+    }
+
+    private void createNodeTexture2D(int rows) {
+        nodeTexture2DHeight = rows;
+        int capacityBytes = Math.multiplyExact(Math.multiplyExact(DIRECT_NODE_TEXTURE_WIDTH, rows), 16);
+        nodeUploadBuffer = MemoryUtil.memAlloc(capacityBytes);
+        nodeTexture2D = GL11.glGenTextures();
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, nodeTexture2D);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA32F,
+                DIRECT_NODE_TEXTURE_WIDTH, rows, 0, GL11.GL_RGBA, GL11.GL_FLOAT, (ByteBuffer) null);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
     }
 
     private void createMinecraftVertexBuffer(FlexbodyContainer flex) {
@@ -609,7 +861,10 @@ public class ComputeSkinningPipeline {
             long renderMoment
     ) {
         RenderSystem.assertOnRenderThread();
-        if (state != State.READY || activeNodes <= 0 || feedbackInUse()) {
+        if (state != State.READY || activeNodes <= 0) {
+            return false;
+        }
+        if (mode == Mode.TRANSFORM_FEEDBACK && feedbackInUse()) {
             return false;
         }
         if (hasValidOutput && lastRenderMoment == renderMoment) {
@@ -621,14 +876,19 @@ public class ComputeSkinningPipeline {
                     || activeNodes > interpY.length || activeNodes > interpZ.length) {
                 throw new IllegalArgumentException("Invalid active node count " + activeNodes);
             }
-            int previousBuffer = GL11.glGetInteger(GL31.GL_TEXTURE_BUFFER);
-            try {
-                ensureNodeCapacity(activeNodes);
-                uploadNodes(interpX, interpY, interpZ, activeNodes);
-            } finally {
-                GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, previousBuffer);
+            if (mode == Mode.DIRECT_DRAW) {
+                ensureDirectNodeCapacity(activeNodes);
+                uploadNodes2D(interpX, interpY, interpZ, activeNodes);
+            } else {
+                int previousBuffer = GL11.glGetInteger(GL31.GL_TEXTURE_BUFFER);
+                try {
+                    ensureNodeCapacity(activeNodes);
+                    uploadNodes(interpX, interpY, interpZ, activeNodes);
+                } finally {
+                    GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, previousBuffer);
+                }
+                runTransformFeedback();
             }
-            runTransformFeedback();
             hasValidOutput = true;
             lastRenderMoment = renderMoment;
             return true;
@@ -671,6 +931,80 @@ public class ComputeSkinningPipeline {
         GL15.glBufferData(GL31.GL_TEXTURE_BUFFER, (long) maxNodeCount * 16, GL15.GL_STREAM_DRAW);
         GL15.glBufferSubData(GL31.GL_TEXTURE_BUFFER, 0, nodeUploadBuffer);
         GL15.glBindBuffer(GL31.GL_TEXTURE_BUFFER, 0);
+    }
+
+    private void ensureDirectNodeCapacity(int activeNodes) {
+        int neededRows = directNodeTextureHeight(activeNodes);
+        if (neededRows <= nodeTexture2DHeight) {
+            return;
+        }
+        int maxTextureSize = GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE);
+        if (neededRows > maxTextureSize) {
+            throw new IllegalStateException("Vehicle node count exceeds GPU 2D texture capacity");
+        }
+        int newRows = Math.min(maxTextureSize, Math.max(neededRows, nodeTexture2DHeight * 2));
+        int newBytes = Math.multiplyExact(Math.multiplyExact(DIRECT_NODE_TEXTURE_WIDTH, newRows), 16);
+        ByteBuffer replacement = MemoryUtil.memAlloc(newBytes);
+        MemoryUtil.memFree(nodeUploadBuffer);
+        nodeUploadBuffer = replacement;
+        nodeTexture2DHeight = newRows;
+        maxNodeCount = Math.multiplyExact(DIRECT_NODE_TEXTURE_WIDTH, newRows);
+
+        int previousTex2D = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        try {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, nodeTexture2D);
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA32F,
+                    DIRECT_NODE_TEXTURE_WIDTH, newRows, 0, GL11.GL_RGBA, GL11.GL_FLOAT, (ByteBuffer) null);
+        } finally {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTex2D);
+        }
+    }
+
+    private void uploadNodes2D(float[] interpX, float[] interpY, float[] interpZ, int activeNodes) {
+        int rows = directNodeTextureHeight(activeNodes);
+        int paddedTexels = Math.multiplyExact(rows, DIRECT_NODE_TEXTURE_WIDTH);
+        nodeUploadBuffer.clear();
+        for (int i = 0; i < activeNodes; i++) {
+            nodeUploadBuffer.putFloat(interpX[i]);
+            nodeUploadBuffer.putFloat(interpY[i]);
+            nodeUploadBuffer.putFloat(interpZ[i]);
+            nodeUploadBuffer.putFloat(0.0f);
+        }
+        for (int i = activeNodes; i < paddedTexels; i++) {
+            nodeUploadBuffer.putFloat(0.0f);
+            nodeUploadBuffer.putFloat(0.0f);
+            nodeUploadBuffer.putFloat(0.0f);
+            nodeUploadBuffer.putFloat(0.0f);
+        }
+        nodeUploadBuffer.flip();
+
+        int previousTex2D = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int previousUnpackPbo = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
+        int previousAlignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
+        int previousRowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
+        int previousSkipRows = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
+        int previousSkipPixels = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
+        try {
+            if (previousUnpackPbo != 0) {
+                GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+            }
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, nodeTexture2D);
+            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0,
+                    DIRECT_NODE_TEXTURE_WIDTH, rows, GL11.GL_RGBA, GL11.GL_FLOAT, nodeUploadBuffer);
+        } finally {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTex2D);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, previousAlignment);
+            GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, previousRowLength);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, previousSkipRows);
+            GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, previousSkipPixels);
+            if (previousUnpackPbo != 0) {
+                GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, previousUnpackPbo);
+            }
+        }
     }
 
     private static boolean feedbackInUse() {
@@ -739,6 +1073,12 @@ public class ComputeSkinningPipeline {
         if (!hasValidOutput()) {
             return;
         }
+        if (mode == Mode.DIRECT_DRAW) {
+            float[] color = RenderSystem.getShaderColor();
+            drawDirect(0, totalIndexCount, RenderSystem.getShaderTexture(0),
+                    color[0], color[1], color[2], color[3], 0.1f, modelView, projection, packedLight);
+            return;
+        }
 
         mcVbo.bind();
         try {
@@ -787,6 +1127,13 @@ public class ComputeSkinningPipeline {
                 || (long) range.combinedStartIndex + range.indexCount > totalIndexCount) {
             return; // defensive: never draw an out-of-range slice
         }
+        if (mode == Mode.DIRECT_DRAW) {
+            RgbaColor factor = plan.colorFactor();
+            float alphaCutoff = plan.mode() == MaterialRenderPlan.RenderMode.TRANSLUCENT ? 0.0f : 0.1f;
+            drawDirect(range.combinedStartIndex, range.indexCount, diffuseTextureId,
+                    factor.r(), factor.g(), factor.b(), factor.a(), alphaCutoff, modelView, projection, packedLight);
+            return;
+        }
 
         mcVbo.bind();
         try {
@@ -826,6 +1173,62 @@ public class ComputeSkinningPipeline {
         }
     }
 
+    private void drawDirect(
+            int startIndex,
+            int indexCount,
+            int diffuseTextureId,
+            float r,
+            float g,
+            float b,
+            float a,
+            float alphaCutoff,
+            Matrix4f modelView,
+            Matrix4f projection,
+            int packedLight
+    ) {
+        int previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int previousVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
+        int previousActiveTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        int[] previousTex2D = {-1, -1, -1};
+        int lightmapTextureId = RenderSystem.getShaderTexture(2);
+        int blockLight = packedLight & 0xFFFF;
+        int skyLight = (packedLight >>> 16) & 0xFFFF;
+        float lightU = Math.min(15.5f / 16.0f, Math.max(0.5f / 16.0f, (blockLight + 8.0f) / 256.0f));
+        float lightV = Math.min(15.5f / 16.0f, Math.max(0.5f / 16.0f, (skyLight + 8.0f) / 256.0f));
+
+        try {
+            GL20.glUseProgram(directProgramId);
+            GL20.glUniformMatrix4fv(directModelViewLoc, false, modelView.get(matrixScratch));
+            GL20.glUniformMatrix4fv(directProjLoc, false, projection.get(matrixScratch));
+            GL20.glUniform4f(directColorLoc, r, g, b, a);
+            GL20.glUniform2f(directLightUvLoc, lightU, lightV);
+            GL20.glUniform1f(directAlphaCutoffLoc, alphaCutoff);
+
+            bindDirectTexture2D(DIRECT_UNIT_DIFFUSE, diffuseTextureId, previousTex2D);
+            bindDirectTexture2D(DIRECT_UNIT_LIGHTMAP, lightmapTextureId, previousTex2D);
+            bindDirectTexture2D(DIRECT_UNIT_NODES, nodeTexture2D, previousTex2D);
+
+            GL30.glBindVertexArray(directVao);
+            long byteOffset = (long) startIndex * indexSizeBytes;
+            GL11.glDrawElements(VertexFormat.DrawMode.TRIANGLES.glMode, indexCount, indexType.glType, byteOffset);
+        } finally {
+            GL30.glBindVertexArray(previousVao);
+            GL20.glUseProgram(previousProgram);
+            for (int unit = 0; unit < previousTex2D.length; unit++) {
+                if (previousTex2D[unit] == -1) continue;
+                GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, previousTex2D[unit]);
+            }
+            GL13.glActiveTexture(previousActiveTexture);
+        }
+    }
+
+    private static void bindDirectTexture2D(int unit, int textureId, int[] previousBindings) {
+        GL13.glActiveTexture(GL13.GL_TEXTURE0 + unit);
+        previousBindings[unit] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureId);
+    }
+
     public void free() {
         if (!RenderSystem.isOnRenderThread()) {
             RenderSystem.recordRenderCall(this::free);
@@ -848,6 +1251,23 @@ public class ComputeSkinningPipeline {
             GL30.glDeleteVertexArrays(transformVao);
             transformVao = -1;
         }
+        if (directProgramId != -1) {
+            GL20.glDeleteProgram(directProgramId);
+            directProgramId = -1;
+        }
+        if (directVao != -1) {
+            GL30.glDeleteVertexArrays(directVao);
+            directVao = -1;
+        }
+        if (directEbo != -1) {
+            GL15.glDeleteBuffers(directEbo);
+            directEbo = -1;
+        }
+        if (nodeTexture2D != -1) {
+            GL11.glDeleteTextures(nodeTexture2D);
+            nodeTexture2D = -1;
+        }
+        nodeTexture2DHeight = 0;
 
         if (rigVbo != -1) {
             GL15.glDeleteBuffers(rigVbo);
