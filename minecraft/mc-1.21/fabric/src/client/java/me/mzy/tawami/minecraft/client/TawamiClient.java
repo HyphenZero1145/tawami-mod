@@ -85,7 +85,11 @@ public class TawamiClient implements ClientModInitializer {
 			menuKeyWasDown = keyDown;
 			if (client.player != null && client.player != lastHintPlayer) {
 				lastHintPlayer = client.player;
-				client.player.sendMessage(Text.literal("[Tawami] Press F7 or run /tawami menu to open the Tawami menu"), false);
+				boolean chinese = client.options.language != null
+						&& client.options.language.toLowerCase(java.util.Locale.ROOT).startsWith("zh");
+				client.player.sendMessage(Text.literal(chinese
+						? "[Tawami] 按 F7 或输入 /tawami menu 打开 Tawami 菜单"
+						: "[Tawami] Press F7 or run /tawami menu to open the Tawami menu"), false);
 			}
 			TawamiMenuScreen.tickPendingOpen(client);
 		});

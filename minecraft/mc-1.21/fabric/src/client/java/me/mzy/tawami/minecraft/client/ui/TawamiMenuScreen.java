@@ -28,6 +28,7 @@ import java.util.function.Consumer;
 /**
  * Minecraft-native menu integrating spawning, paint selection, transmission,
  * lights, debug toggles, gamepad settings and live collision softness tuning.
+ * Follows the game language (Chinese for zh_* languages, English otherwise).
  * Commands remain available alongside this screen.
  */
 public final class TawamiMenuScreen extends Screen {
@@ -57,16 +58,18 @@ public final class TawamiMenuScreen extends Screen {
     }
 
     private enum Page {
-        SPAWN("Spawn"),
-        VEHICLE("Vehicle"),
-        LIGHTS("Lights"),
-        DEBUG("Debug"),
-        SETTINGS("Settings");
+        SPAWN("Spawn", "生成"),
+        VEHICLE("Vehicle", "车辆"),
+        LIGHTS("Lights", "灯光"),
+        DEBUG("Debug", "调试"),
+        SETTINGS("Settings", "设置");
 
-        final String label;
+        final String en;
+        final String zh;
 
-        Page(String label) {
-            this.label = label;
+        Page(String en, String zh) {
+            this.en = en;
+            this.zh = zh;
         }
     }
 
@@ -88,6 +91,7 @@ public final class TawamiMenuScreen extends Screen {
     private String status = "";
     private boolean statusError;
     private boolean detailedTimings;
+    private boolean chinese;
     private TextFieldWidget hexField;
     private int left;
     private int top;
@@ -96,13 +100,14 @@ public final class TawamiMenuScreen extends Screen {
     private int statusY;
 
     public TawamiMenuScreen(VehicleCatalog catalog) {
-        super(Text.literal("Tawami Menu"));
+        super(Text.empty());
         this.catalog = catalog;
         this.detailedTimings = TawamiConfigManager.get().diagnostics.physicsDetailedTimings;
     }
 
     @Override
     protected void init() {
+        chinese = isChineseLanguage();
         int panelHeight = 248;
         contentWidth = Math.min(420, Math.max(220, this.width - 12));
         left = (this.width - contentWidth) / 2;
@@ -119,6 +124,15 @@ public final class TawamiMenuScreen extends Screen {
             case DEBUG -> buildDebugPage();
             case SETTINGS -> buildSettingsPage();
         }
+    }
+
+    private boolean isChineseLanguage() {
+        if (client == null || client.options == null || client.options.language == null) return false;
+        return client.options.language.toLowerCase(Locale.ROOT).startsWith("zh");
+    }
+
+    private String t(String en, String zh) {
+        return chinese ? zh : en;
     }
 
     @Override
@@ -142,7 +156,8 @@ public final class TawamiMenuScreen extends Screen {
         int x = left;
         for (Page tab : pages) {
             int width = tab == pages[pages.length - 1] ? left + contentWidth - x : tabWidth;
-            ButtonWidget button = ButtonWidget.builder(Text.literal(tab == page ? "[" + tab.label + "]" : tab.label),
+            String label = t(tab.en, tab.zh);
+            ButtonWidget button = ButtonWidget.builder(Text.literal(tab == page ? "[" + label + "]" : label),
                     ignored -> {
                         page = tab;
                         rebuild();
@@ -160,7 +175,7 @@ public final class TawamiMenuScreen extends Screen {
         String vehicleName = selectedVehicleName();
         addButton("<", left, y, arrow, ROW_HEIGHT, vehicles.size() > 1,
                 () -> cycleVehicle(-1));
-        addButton(vehicleName.isEmpty() ? "No vehicles found" : vehicleName,
+        addButton(vehicleName.isEmpty() ? t("No vehicles found", "未找到车辆") : vehicleName,
                 left + arrow + 2, y, contentWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, vehicles.size() > 1,
                 () -> cycleVehicle(1));
         addButton(">", left + contentWidth - arrow, y, arrow, ROW_HEIGHT, vehicles.size() > 1,
@@ -169,9 +184,10 @@ public final class TawamiMenuScreen extends Screen {
 
         List<String> pcs = catalog.pcFiles(vehicleName);
         String pcName = selectedPcFile(pcs);
+        String defaultConfig = t("(default config)", "(默认配置)");
         addButton("<", left, y, arrow, ROW_HEIGHT, pcs.size() > 1,
                 () -> cyclePc(pcs, -1));
-        addButton(pcs.isEmpty() ? "(default config)" : (pcName.isEmpty() ? "(default config)" : pcName),
+        addButton(pcs.isEmpty() ? defaultConfig : (pcName.isEmpty() ? defaultConfig : pcName),
                 left + arrow + 2, y, contentWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, pcs.size() > 1,
                 () -> cyclePc(pcs, 1));
         addButton(">", left + contentWidth - arrow, y, arrow, ROW_HEIGHT, pcs.size() > 1,
@@ -181,7 +197,7 @@ public final class TawamiMenuScreen extends Screen {
         String colorName = selectedColorName();
         addButton("<", left, y, arrow, ROW_HEIGHT, colorNames.size() > 1,
                 () -> cycleColor(-1));
-        addButton("Paint: " + colorName, left + arrow + 2, y,
+        addButton(t("Paint: ", "车漆：") + colorName, left + arrow + 2, y,
                 contentWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, colorNames.size() > 1,
                 () -> cycleColor(1));
         addButton(">", left + contentWidth - arrow, y, arrow, ROW_HEIGHT, colorNames.size() > 1,
@@ -189,20 +205,20 @@ public final class TawamiMenuScreen extends Screen {
         y += ROW_STEP;
 
         TextFieldWidget field = new TextFieldWidget(textRenderer, left, y, contentWidth - 54, ROW_HEIGHT,
-                Text.literal("Hex color"));
+                Text.literal(t("Hex color", "Hex 颜色")));
         field.setMaxLength(12);
-        field.setPlaceholder(Text.literal("#RRGGBB (optional override)"));
+        field.setPlaceholder(Text.literal(t("#RRGGBB (optional override)", "#RRGGBB（可选自定义）")));
         field.setText(hexInput);
         field.setChangedListener(value -> hexInput = value);
         hexField = field;
         addDrawableChild(field);
-        addButton("Clear", left + contentWidth - 50, y, 50, ROW_HEIGHT, !hexInput.isEmpty(), () -> {
+        addButton(t("Clear", "清除"), left + contentWidth - 50, y, 50, ROW_HEIGHT, !hexInput.isEmpty(), () -> {
             hexInput = "";
             if (hexField != null) hexField.setText("");
         });
         y += ROW_STEP;
 
-        addButton("Spawn Vehicle", left, y, contentWidth, ROW_HEIGHT, !vehicleName.isEmpty(),
+        addButton(t("Spawn Vehicle", "生成车辆"), left, y, contentWidth, ROW_HEIGHT, !vehicleName.isEmpty(),
                 () -> spawnVehicle(vehicleName, pcName));
     }
 
@@ -212,32 +228,35 @@ public final class TawamiMenuScreen extends Screen {
         int y = contentTop;
         int half = contentWidth / 2 - 2;
         boolean sport = hasVehicle && isSportMode(vehicle);
-        addButton((sport ? "• " : "") + "Sport", left, y, half, ROW_HEIGHT, hasVehicle, () -> {
+        addButton((sport ? "• " : "") + t("Sport", "运动"), left, y, half, ROW_HEIGHT, hasVehicle, () -> {
             SoftBodyVehicle target = targetVehicle();
             if (target != null) {
                 VehicleInputHandler.setShiftPreference(target.electrics, ElectricSignals.SHIFT_MODE, true);
-                setStatus("Transmission: Sport mode", false);
+                setStatus(t("Transmission: Sport mode", "变速箱：运动模式"), false);
             }
             rebuild();
         });
-        addButton((!sport ? "• " : "") + "Manual", left + half + 4, y, half, ROW_HEIGHT, hasVehicle, () -> {
+        addButton((!sport ? "• " : "") + t("Manual", "手动"), left + half + 4, y, half, ROW_HEIGHT, hasVehicle, () -> {
             SoftBodyVehicle target = targetVehicle();
             if (target != null) {
                 VehicleInputHandler.setShiftPreference(target.electrics, ElectricSignals.SHIFT_MODE, false);
-                setStatus("Transmission: Manual mode", false);
+                setStatus(t("Transmission: Manual mode", "变速箱：手动模式"), false);
             }
             rebuild();
         });
         y += ROW_STEP;
 
         int third = (contentWidth - 8) / 3;
-        addButton(assistLabel(vehicle, ElectricSignals.AUTO_CLUTCH, "Clutch"), left, y, third,
-                ROW_HEIGHT, hasVehicle, () -> toggleAssist(ElectricSignals.AUTO_CLUTCH, "Auto clutch"));
-        addButton(assistLabel(vehicle, ElectricSignals.AUTO_REV_MATCH, "RevMatch"), left + third + 4, y,
-                third, ROW_HEIGHT, hasVehicle, () -> toggleAssist(ElectricSignals.AUTO_REV_MATCH, "Rev match"));
-        addButton(assistLabel(vehicle, ElectricSignals.AUTO_UPSHIFT_LIFT, "UpshiftLift"),
+        String clutch = t("Clutch", "自动离合");
+        String revMatch = t("RevMatch", "补油匹配");
+        String upshiftLift = t("UpshiftLift", "升挡收油");
+        addButton(assistLabel(vehicle, ElectricSignals.AUTO_CLUTCH, clutch), left, y, third,
+                ROW_HEIGHT, hasVehicle, () -> toggleAssist(ElectricSignals.AUTO_CLUTCH, t("Auto clutch", "自动离合")));
+        addButton(assistLabel(vehicle, ElectricSignals.AUTO_REV_MATCH, revMatch), left + third + 4, y,
+                third, ROW_HEIGHT, hasVehicle, () -> toggleAssist(ElectricSignals.AUTO_REV_MATCH, t("Rev match", "补油匹配")));
+        addButton(assistLabel(vehicle, ElectricSignals.AUTO_UPSHIFT_LIFT, upshiftLift),
                 left + (third + 4) * 2, y, contentWidth - (third + 4) * 2, ROW_HEIGHT, hasVehicle,
-                () -> toggleAssist(ElectricSignals.AUTO_UPSHIFT_LIFT, "Upshift lift"));
+                () -> toggleAssist(ElectricSignals.AUTO_UPSHIFT_LIFT, t("Upshift lift", "升挡收油")));
         y += ROW_STEP;
 
         float softness = hasVehicle
@@ -247,18 +266,18 @@ public final class TawamiMenuScreen extends Screen {
                 Math.min(SoftBodyVehicle.COLLISION_SOFTNESS_MAX, softness));
         addDrawableChild(new ValueSlider(left, y, contentWidth, ROW_HEIGHT,
                 SoftBodyVehicle.COLLISION_SOFTNESS_MIN, SoftBodyVehicle.COLLISION_SOFTNESS_MAX,
-                softness, "Collision Softness / 碰撞软硬", "%.2fx", false, value -> {
+                softness, t("Collision Softness", "碰撞软硬"), "%.2fx", value -> {
             TawamiConfigManager.get().collision.softness = value;
             SoftBodyVehicle target = targetVehicle();
             if (target != null) target.setCollisionSoftness(value);
         }));
         y += ROW_STEP;
 
-        addButton("Hard 0.75x", left, y, third, ROW_HEIGHT, true,
+        addButton(t("Hard 0.75x", "更硬 0.75x"), left, y, third, ROW_HEIGHT, true,
                 () -> applyTuningPreset(0.75f));
         addButton("BeamNG 1.0x", left + third + 4, y, third, ROW_HEIGHT, true,
                 () -> applyTuningPreset(1.0f));
-        addButton("Soft 1.5x", left + (third + 4) * 2, y, contentWidth - (third + 4) * 2,
+        addButton(t("Soft 1.5x", "更软 1.5x"), left + (third + 4) * 2, y, contentWidth - (third + 4) * 2,
                 ROW_HEIGHT, true, () -> applyTuningPreset(1.5f));
         y += ROW_STEP;
 
@@ -267,19 +286,19 @@ public final class TawamiMenuScreen extends Screen {
             int index = Math.floorMod(latchIndex, latches.size());
             SoftBodyVehicle.LatchHandle handle = latches.get(index);
             String group = handle.latchGroup() == null || handle.latchGroup().isBlank()
-                    ? "Latch " + (index + 1) : handle.latchGroup();
+                    ? t("Latch ", "锁扣 ") + (index + 1) : handle.latchGroup();
             int toggleWidth = latches.size() > 1 ? contentWidth - 66 : contentWidth;
-            addButton("Toggle " + group, left, y, toggleWidth, ROW_HEIGHT, true, () -> {
+            addButton(t("Toggle ", "切换 ") + group, left, y, toggleWidth, ROW_HEIGHT, true, () -> {
                 SoftBodyVehicle target = targetVehicle();
                 if (target != null && !target.latchHandles().isEmpty()) {
                     int current = Math.floorMod(latchIndex, target.latchHandles().size());
                     target.queueLatchToggle(target.latchHandles().get(current));
-                    setStatus("Latch toggled: " + group, false);
+                    setStatus(t("Latch toggled: ", "已切换锁扣：") + group, false);
                 }
                 rebuild();
             });
             if (latches.size() > 1) {
-                addButton("Next", left + toggleWidth + 4, y, 62, ROW_HEIGHT, true, () -> {
+                addButton(t("Next", "下一个"), left + toggleWidth + 4, y, 62, ROW_HEIGHT, true, () -> {
                     latchIndex = Math.floorMod(latchIndex + 1, latches.size());
                     rebuild();
                 });
@@ -287,12 +306,12 @@ public final class TawamiMenuScreen extends Screen {
             y += ROW_STEP;
         }
 
-        addButton("Reset Vehicle", left, y, contentWidth, ROW_HEIGHT,
+        addButton(t("Reset Vehicle", "重置车辆"), left, y, contentWidth, ROW_HEIGHT,
                 hasVehicle && client != null && client.player != null, () -> {
                     SoftBodyVehicle target = targetVehicle();
                     if (target != null) {
                         VehicleInputHandler.resetControlledVehicleAtPlayer(client, target);
-                        setStatus("Vehicle reset at player", false);
+                        setStatus(t("Vehicle reset at player", "车辆已重置到玩家位置"), false);
                     }
                     rebuild();
                 });
@@ -303,7 +322,7 @@ public final class TawamiMenuScreen extends Screen {
         boolean hasVehicle = vehicle != null;
         VehicleLighting lighting = hasVehicle ? vehicle.lighting : null;
         int y = contentTop;
-        addButton("Headlights: " + headlightLabel(lighting), left, y, contentWidth, ROW_HEIGHT,
+        addButton(t("Headlights: ", "大灯：") + headlightLabel(lighting), left, y, contentWidth, ROW_HEIGHT,
                 hasVehicle, () -> {
                     SoftBodyVehicle target = targetVehicle();
                     if (target != null) target.lighting.toggleHeadlights();
@@ -314,13 +333,13 @@ public final class TawamiMenuScreen extends Screen {
         int half = contentWidth / 2 - 2;
         boolean leftOn = lighting != null && lighting.indicator() == VehicleLighting.INDICATOR_LEFT;
         boolean rightOn = lighting != null && lighting.indicator() == VehicleLighting.INDICATOR_RIGHT;
-        addButton("Left Indicator: " + (leftOn ? "ON" : "OFF"), left, y, half, ROW_HEIGHT,
+        addButton(t("Left Indicator: ", "左转向灯：") + onOff(leftOn), left, y, half, ROW_HEIGHT,
                 hasVehicle, () -> {
                     SoftBodyVehicle target = targetVehicle();
                     if (target != null) target.lighting.toggleLeftIndicator();
                     rebuild();
                 });
-        addButton("Right Indicator: " + (rightOn ? "ON" : "OFF"), left + half + 4, y, half,
+        addButton(t("Right Indicator: ", "右转向灯：") + onOff(rightOn), left + half + 4, y, half,
                 ROW_HEIGHT, hasVehicle, () -> {
                     SoftBodyVehicle target = targetVehicle();
                     if (target != null) target.lighting.toggleRightIndicator();
@@ -330,13 +349,13 @@ public final class TawamiMenuScreen extends Screen {
 
         boolean hazardOn = lighting != null && lighting.indicator() == VehicleLighting.INDICATOR_HAZARD;
         boolean fogOn = lighting != null && lighting.isFogOn();
-        addButton("Hazard: " + (hazardOn ? "ON" : "OFF"), left, y, half, ROW_HEIGHT,
+        addButton(t("Hazard: ", "双闪：") + onOff(hazardOn), left, y, half, ROW_HEIGHT,
                 hasVehicle, () -> {
                     SoftBodyVehicle target = targetVehicle();
                     if (target != null) target.lighting.toggleHazard();
                     rebuild();
                 });
-        addButton("Fog: " + (fogOn ? "ON" : "OFF"), left + half + 4, y, half, ROW_HEIGHT,
+        addButton(t("Fog: ", "雾灯：") + onOff(fogOn), left + half + 4, y, half, ROW_HEIGHT,
                 hasVehicle, () -> {
                     SoftBodyVehicle target = targetVehicle();
                     if (target != null) target.lighting.toggleFog();
@@ -346,31 +365,32 @@ public final class TawamiMenuScreen extends Screen {
 
     private void buildDebugPage() {
         int y = contentTop;
-        addButton("Beam Wireframes: " + onOff(BeamDebugRenderer.isEnabled()), left, y, contentWidth,
+        addButton(t("Beam Wireframes: ", "梁线框：") + onOff(BeamDebugRenderer.isEnabled()), left, y, contentWidth,
                 ROW_HEIGHT, true, () -> {
                     BeamDebugRenderer.setEnabled(!BeamDebugRenderer.isEnabled());
                     rebuild();
                 });
         y += ROW_STEP;
-        addButton("Latch Hitboxes: " + onOff(LatchDebugRenderer.isEnabled()), left, y, contentWidth,
+        addButton(t("Latch Hitboxes: ", "锁扣碰撞箱：") + onOff(LatchDebugRenderer.isEnabled()), left, y, contentWidth,
                 ROW_HEIGHT, true, () -> {
                     LatchDebugRenderer.setEnabled(!LatchDebugRenderer.isEnabled());
                     rebuild();
                 });
         y += ROW_STEP;
-        String trace = TawamiClient.PHYSICS_WORLD.eventTraceRecording() ? "RECORDING"
-                : TawamiClient.PHYSICS_WORLD.eventTraceWriting() ? "SAVING..." : "OFF";
-        addButton("Physics Trace: " + trace, left, y, contentWidth, ROW_HEIGHT, true, () -> {
+        String trace = TawamiClient.PHYSICS_WORLD.eventTraceRecording() ? t("RECORDING", "记录中")
+                : TawamiClient.PHYSICS_WORLD.eventTraceWriting() ? t("SAVING...", "保存中...") : t("OFF", "关");
+        addButton(t("Physics Trace: ", "物理追踪：") + trace, left, y, contentWidth, ROW_HEIGHT, true, () -> {
             boolean recording = TawamiClient.PHYSICS_WORLD.eventTraceRecording();
             boolean writing = TawamiClient.PHYSICS_WORLD.eventTraceWriting();
             boolean started = TawamiClient.PHYSICS_WORLD.toggleEventTrace();
-            setStatus(started ? "Physics trace started"
-                    : recording ? "Physics trace stopped; saving..."
-                    : writing ? "Physics trace is still saving" : "Physics trace unavailable", false);
+            setStatus(started ? t("Physics trace started", "物理追踪已开始")
+                    : recording ? t("Physics trace stopped; saving...", "物理追踪已停止，正在保存...")
+                    : writing ? t("Physics trace is still saving", "物理追踪仍在保存")
+                    : t("Physics trace unavailable", "物理追踪不可用"), false);
             rebuild();
         });
         y += ROW_STEP;
-        addButton("Detailed Timings: " + onOff(detailedTimings), left, y, contentWidth,
+        addButton(t("Detailed Timings: ", "详细计时：") + onOff(detailedTimings), left, y, contentWidth,
                 ROW_HEIGHT, true, () -> {
                     detailedTimings = !detailedTimings;
                     TawamiConfigManager.get().diagnostics.physicsDetailedTimings = detailedTimings;
@@ -382,7 +402,7 @@ public final class TawamiMenuScreen extends Screen {
 
         float contactRelaxation = (float) TawamiConfigManager.get().collision.relaxation;
         addDrawableChild(new ValueSlider(left, y, contentWidth, ROW_HEIGHT, 0.05f, 1.0f,
-                contactRelaxation, "Contact Relaxation", "%.2f", true, value -> {
+                contactRelaxation, t("Contact Relaxation", "接触松弛"), "%.2f", value -> {
             TawamiConfigManager.get().collision.relaxation = value;
             TawamiClient.PHYSICS_WORLD.setContactRelaxation(value);
         }));
@@ -390,7 +410,7 @@ public final class TawamiMenuScreen extends Screen {
 
         float plasticRelaxation = (float) TawamiConfigManager.get().collision.plasticRelaxation;
         addDrawableChild(new ValueSlider(left, y, contentWidth, ROW_HEIGHT, 0.05f, 1.0f,
-                plasticRelaxation, "Plastic Relaxation", "%.2f", true, value -> {
+                plasticRelaxation, t("Plastic Relaxation", "塑性松弛"), "%.2f", value -> {
             TawamiConfigManager.get().collision.plasticRelaxation = value;
             TawamiClient.PHYSICS_WORLD.setPlasticRelaxation(value);
         }));
@@ -401,7 +421,7 @@ public final class TawamiMenuScreen extends Screen {
         TawamiConfig.Gamepad gamepad = config.gamepad;
         int y = contentTop;
         boolean enabled = !Boolean.FALSE.equals(gamepad.enabled);
-        addButton("Gamepad: " + onOff(enabled), left, y, contentWidth, ROW_HEIGHT, true, () -> {
+        addButton(t("Gamepad: ", "手柄：") + onOff(enabled), left, y, contentWidth, ROW_HEIGHT, true, () -> {
             TawamiConfig.Gamepad current = TawamiConfigManager.get().gamepad;
             current.enabled = Boolean.FALSE.equals(current.enabled);
             TawamiConfigManager.save();
@@ -411,22 +431,22 @@ public final class TawamiMenuScreen extends Screen {
 
         float steerDeadzone = (float) (gamepad.steeringDeadzone == null ? 0.15 : gamepad.steeringDeadzone);
         addDrawableChild(new ValueSlider(left, y, contentWidth, ROW_HEIGHT, 0.0f, 0.5f,
-                Math.max(0.0f, Math.min(0.5f, steerDeadzone)), "Steering Deadzone", "%.2f", true, value -> {
+                Math.max(0.0f, Math.min(0.5f, steerDeadzone)), t("Steering Deadzone", "转向死区"), "%.2f", value -> {
             TawamiConfigManager.get().gamepad.steeringDeadzone = (double) value;
         }));
         y += ROW_STEP;
 
         float triggerDeadzone = (float) (gamepad.triggerDeadzone == null ? 0.05 : gamepad.triggerDeadzone);
         addDrawableChild(new ValueSlider(left, y, contentWidth, ROW_HEIGHT, 0.0f, 0.5f,
-                Math.max(0.0f, Math.min(0.5f, triggerDeadzone)), "Trigger Deadzone", "%.2f", true, value -> {
+                Math.max(0.0f, Math.min(0.5f, triggerDeadzone)), t("Trigger Deadzone", "扳机死区"), "%.2f", value -> {
             TawamiConfigManager.get().gamepad.triggerDeadzone = (double) value;
         }));
         y += ROW_STEP;
 
-        addButton("Reset Deadzones", left, y, contentWidth, ROW_HEIGHT, true, () -> {
+        addButton(t("Reset Deadzones", "重置死区"), left, y, contentWidth, ROW_HEIGHT, true, () -> {
             TawamiConfigManager.get().gamepad.steeringDeadzone = 0.15;
             TawamiConfigManager.get().gamepad.triggerDeadzone = 0.05;
-            setStatus("Gamepad deadzones reset", false);
+            setStatus(t("Gamepad deadzones reset", "手柄死区已重置"), false);
             rebuild();
         });
     }
@@ -434,17 +454,20 @@ public final class TawamiMenuScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(textRenderer, this.title, this.width / 2, top, TEXT);
+        context.drawCenteredTextWithShadow(textRenderer, Text.literal(t("Tawami Menu", "Tawami 菜单")),
+                this.width / 2, top, TEXT);
 
         if (page == Page.VEHICLE || page == Page.LIGHTS) {
             SoftBodyVehicle vehicle = targetVehicle();
             String label;
             if (vehicle == null) {
-                label = "No vehicle nearby - enter a vehicle or stand within 16 blocks";
+                label = t("No vehicle nearby - enter a vehicle or stand within 16 blocks",
+                        "附近没有车辆——请上车或靠近到 16 格内");
             } else {
                 boolean controlled = client != null
                         && VehicleInputHandler.findControlledVehicle(client) == vehicle;
-                label = "Target: Vehicle #" + vehicle.vehicleId + (controlled ? " (driving)" : " (nearby)");
+                label = t("Target: Vehicle #", "目标：车辆 #") + vehicle.vehicleId
+                        + (controlled ? t(" (driving)", "（驾驶中）") : t(" (nearby)", "（附近）"));
             }
             context.drawCenteredTextWithShadow(textRenderer, Text.literal(label),
                     this.width / 2, top + 32, MUTED);
@@ -452,15 +475,18 @@ public final class TawamiMenuScreen extends Screen {
 
         if (page == Page.VEHICLE) {
             context.drawCenteredTextWithShadow(textRenderer,
-                    Text.literal("Collision softness: 1.0x = BeamNG-authored beams, higher = softer crumple"),
+                    Text.literal(t("Collision softness: 1.0x = BeamNG-authored beams, higher = softer crumple",
+                            "碰撞软硬：1.0x = BeamNG 原始梁参数，越高越软")),
                     this.width / 2, statusY - 12, MUTED);
         } else if (page == Page.SETTINGS) {
             context.drawCenteredTextWithShadow(textRenderer,
-                    Text.literal("Settings save to config/tawami.json when this screen closes"),
+                    Text.literal(t("Settings save to config/tawami.json when this screen closes",
+                            "关闭本界面时自动保存到 config/tawami.json")),
                     this.width / 2, statusY - 12, MUTED);
         } else if (page == Page.DEBUG) {
             context.drawCenteredTextWithShadow(textRenderer,
-                    Text.literal("Debug commands /tawami debug ... are also still available"),
+                    Text.literal(t("Debug commands /tawami debug ... are also still available",
+                            "调试命令 /tawami debug ... 仍可使用")),
                     this.width / 2, statusY - 12, MUTED);
         }
 
@@ -528,19 +554,21 @@ public final class TawamiMenuScreen extends Screen {
 
     private void spawnVehicle(String vehicleName, String pcName) {
         if (!ClientPlayNetworking.canSend(VehicleSpawnPayload.ID)) {
-            setStatus("The server does not support Tawami vehicle spawning", true);
+            setStatus(t("The server does not support Tawami vehicle spawning",
+                    "服务器不支持 Tawami 生成车辆"), true);
             rebuild();
             return;
         }
         String rawColor = hexInput.trim().isEmpty() ? selectedColorName() : hexInput.trim();
         String canonicalColor = VehiclePaintColor.canonical(rawColor);
         if (canonicalColor == null) {
-            setStatus("Invalid paint color '" + rawColor + "'. Use a color name or #RRGGBB.", true);
+            setStatus(t("Invalid paint color '" + rawColor + "'. Use a color name or #RRGGBB.",
+                    "无效车漆颜色 '" + rawColor + "'，请使用颜色名或 #RRGGBB。"), true);
             rebuild();
             return;
         }
         ClientPlayNetworking.send(new VehicleSpawnPayload(vehicleName, pcName, canonicalColor));
-        setStatus("Spawn requested: " + vehicleName, false);
+        setStatus(t("Spawn requested: ", "已请求生成：") + vehicleName, false);
         close();
     }
 
@@ -552,7 +580,7 @@ public final class TawamiMenuScreen extends Screen {
     private String assistLabel(SoftBodyVehicle vehicle, String signal, String name) {
         if (vehicle == null) return name + ": -";
         double value = vehicle.electrics.get(signal);
-        String state = value > 0 ? "ON" : value < 0 ? "OFF" : "AUTO";
+        String state = value > 0 ? t("ON", "开") : value < 0 ? t("OFF", "关") : t("AUTO", "自动");
         return name + ": " + state;
     }
 
@@ -561,7 +589,7 @@ public final class TawamiMenuScreen extends Screen {
         if (target == null) return;
         boolean enable = target.electrics.get(signal) < 0;
         VehicleInputHandler.setShiftPreference(target.electrics, signal, enable);
-        setStatus(name + (enable ? " enabled" : " disabled"), false);
+        setStatus(name + (enable ? t(" enabled", " 已开启") : t(" disabled", " 已关闭")), false);
         rebuild();
     }
 
@@ -571,21 +599,21 @@ public final class TawamiMenuScreen extends Screen {
         TawamiConfigManager.get().collision.softness = clamped;
         SoftBodyVehicle target = targetVehicle();
         if (target != null) target.setCollisionSoftness(clamped);
-        setStatus(String.format(Locale.ROOT, "Collision softness: %.2fx", clamped), false);
+        setStatus(String.format(Locale.ROOT, t("Collision softness: %.2fx", "碰撞软硬：%.2fx"), clamped), false);
         rebuild();
     }
 
-    private static String headlightLabel(VehicleLighting lighting) {
-        if (lighting == null) return "OFF";
+    private String headlightLabel(VehicleLighting lighting) {
+        if (lighting == null) return t("OFF", "关");
         return switch (lighting.headlightMode()) {
-            case VehicleLighting.HEADLIGHTS_LOW -> "LOW";
-            case VehicleLighting.HEADLIGHTS_HIGH -> "HIGH";
-            default -> "OFF";
+            case VehicleLighting.HEADLIGHTS_LOW -> t("LOW", "近光");
+            case VehicleLighting.HEADLIGHTS_HIGH -> t("HIGH", "远光");
+            default -> t("OFF", "关");
         };
     }
 
-    private static String onOff(boolean value) {
-        return value ? "ON" : "OFF";
+    private String onOff(boolean value) {
+        return value ? t("ON", "开") : t("OFF", "关");
     }
 
     private void setStatus(String message, boolean error) {
@@ -599,17 +627,15 @@ public final class TawamiMenuScreen extends Screen {
         private final float max;
         private final String label;
         private final String format;
-        private final boolean fixedDecimals;
         private final Consumer<Float> applier;
 
         ValueSlider(int x, int y, int width, int height, float min, float max, float initial,
-                    String label, String format, boolean fixedDecimals, Consumer<Float> applier) {
+                    String label, String format, Consumer<Float> applier) {
             super(x, y, width, height, Text.empty(), normalized(initial, min, max));
             this.min = min;
             this.max = max;
             this.label = label;
             this.format = format;
-            this.fixedDecimals = fixedDecimals;
             this.applier = applier;
             updateMessage();
         }
@@ -625,9 +651,7 @@ public final class TawamiMenuScreen extends Screen {
 
         @Override
         protected void updateMessage() {
-            String number = format.contains("f")
-                    ? String.format(Locale.ROOT, format, currentValue())
-                    : String.format(Locale.ROOT, format, currentValue());
+            String number = String.format(Locale.ROOT, format, currentValue());
             setMessage(Text.literal(label + ": " + number));
         }
 
