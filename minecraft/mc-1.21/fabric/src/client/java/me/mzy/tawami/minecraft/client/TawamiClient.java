@@ -71,21 +71,21 @@ public class TawamiClient implements ClientModInitializer {
 		}
 		VehicleCatalog vehicleCatalog = VehicleCatalog.scan(TawamiConfigManager.assetRoots());
 		ClientVehicleCommands.register(vehicleCatalog);
-		menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.tawami.menu",
-				InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.misc"));
+		menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.tawami.menu_open",
+				InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F7, "key.categories.misc"));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (menuKey != null && menuKey.wasPressed()) {
 				TawamiMenuScreen.requestOpen(vehicleCatalog);
 			}
 			long window = client.getWindow().getHandle();
-			boolean keyDown = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_K);
+			boolean keyDown = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_F7);
 			if (keyDown && !menuKeyWasDown) {
 				TawamiMenuScreen.requestOpen(vehicleCatalog);
 			}
 			menuKeyWasDown = keyDown;
 			if (client.player != null && client.player != lastHintPlayer) {
 				lastHintPlayer = client.player;
-				client.player.sendMessage(Text.literal("[Tawami] Press K or run /tawami menu to open the Tawami menu"), false);
+				client.player.sendMessage(Text.literal("[Tawami] Press F7 or run /tawami menu to open the Tawami menu"), false);
 			}
 			TawamiMenuScreen.tickPendingOpen(client);
 		});

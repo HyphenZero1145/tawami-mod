@@ -107,7 +107,7 @@ crumple more easily, while values down to `0.5` stiffen the body.
 `collision.relaxation` is the contact penetration relaxation (0.05–1.0, default
 `1.0`) and `collision.plasticRelaxation` is the plastic deformation relaxation
 per substep (0.05–1.0, default `1.0`). The same controls are available in the
-in-game Tawami menu (default key `K` or `/tawami menu`): Collision Softness on
+in-game Tawami menu (default key `F7` or `/tawami menu`): Collision Softness on
 the Vehicle page and the two relaxation sliders on the Debug page.
 
 ### `diagnostics` — impact event tracing
