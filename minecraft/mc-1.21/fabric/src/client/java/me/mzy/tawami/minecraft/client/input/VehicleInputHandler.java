@@ -291,7 +291,7 @@ public final class VehicleInputHandler {
         ClientPlayNetworking.send(new VehicleRidePayload(vehicle.getId(), false));
     }
 
-    private static void resetControlledVehicleAtPlayer(MinecraftClient client, SoftBodyVehicle vehicle) {
+    public static void resetControlledVehicleAtPlayer(MinecraftClient client, SoftBodyVehicle vehicle) {
         if (client.player == null) {
             return;
         }

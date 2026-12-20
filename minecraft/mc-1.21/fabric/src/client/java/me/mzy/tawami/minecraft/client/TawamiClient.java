@@ -15,16 +15,21 @@ import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
 import me.mzy.tawami.minecraft.client.render.LatchDebugRenderer;
 import me.mzy.tawami.minecraft.client.render.PhysicsVehicleRenderer;
 import me.mzy.tawami.minecraft.client.render.VehicleTextureUploader;
+import me.mzy.tawami.minecraft.client.ui.TawamiMenuScreen;
 import me.mzy.tawami.simulation.physics.AsyncPhysicsScheduler;
 import me.mzy.tawami.simulation.physics.PhysicsWorld;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 
 import java.io.File;
 
@@ -32,6 +37,7 @@ public class TawamiClient implements ClientModInitializer {
 	public static final PhysicsWorld PHYSICS_WORLD = new PhysicsWorld(new me.mzy.tawami.minecraft.client.minecraft.MinecraftPhysicsHost());
 	public static final AsyncPhysicsScheduler PHYSICS_SCHEDULER = new AsyncPhysicsScheduler(PHYSICS_WORLD);
 	public static final File GAME_DIR = FabricLoader.getInstance().getGameDir().toFile();
+	private static KeyBinding menuKey;
 
 	@Override
 	public void onInitializeClient() {
@@ -44,6 +50,8 @@ public class TawamiClient implements ClientModInitializer {
 		// 加载配置文件，确定资产根列表并确保目录存在
 		TawamiConfig config = TawamiConfigManager.initialize(
 				FabricLoader.getInstance().getConfigDir(), GAME_DIR);
+		PHYSICS_WORLD.setContactRelaxation((float) config.collision.relaxation);
+		PHYSICS_WORLD.setPlasticRelaxation((float) config.collision.plasticRelaxation);
 		Tawami.LOGGER.info("Tawami client build: coordinate-sync-v6 (protocol 2, 5Hz quantized node sync, Xbox + PS4 gamepad support)");
 		PhysicsTraceController traceController = new PhysicsTraceController(
 				PHYSICS_WORLD, config.diagnostics,
@@ -61,6 +69,15 @@ public class TawamiClient implements ClientModInitializer {
 		}
 		VehicleCatalog vehicleCatalog = VehicleCatalog.scan(TawamiConfigManager.assetRoots());
 		ClientVehicleCommands.register(vehicleCatalog);
+		menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.tawami.menu",
+				InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.misc"));
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			while (menuKey.wasPressed()) {
+				if (client.currentScreen == null && client.player != null) {
+					client.setScreen(new TawamiMenuScreen(vehicleCatalog));
+				}
+			}
+		});
 
 		ClientVehicleManager.initRenderHooks(); // 初始化渲染
 		EntityRendererRegistry.register(Tawami.PHYSICS_VEHICLE_ENTITY, PhysicsVehicleRenderer::new);

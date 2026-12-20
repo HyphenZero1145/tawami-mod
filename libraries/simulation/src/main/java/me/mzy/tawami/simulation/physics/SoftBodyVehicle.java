@@ -23,6 +23,14 @@ public class SoftBodyVehicle {
     public static final int MAX_AABB_SIZE = PhysicsWorld.MAX_AABB_SIZE;
     /** Numerical safety ceiling; Minecraft blocks and physics distances are treated as metres. */
     public static final float MAX_NODE_SPEED = 343.0f;
+    /**
+     * User-tunable collision softness range. 1.0 keeps the authored BeamNG
+     * beam response; values above 1.0 crumple more easily, below 1.0 stiffen.
+     */
+    public static final float COLLISION_SOFTNESS_MIN = 0.5f;
+    public static final float COLLISION_SOFTNESS_MAX = 2.0f;
+    public static final float COLLISION_SOFTNESS_DEFAULT = 1.0f;
+    private volatile float collisionSoftness = COLLISION_SOFTNESS_DEFAULT;
     final int brakeInputSignalId;
     final int parkingBrakeInputSignalId;
     /** The currently tracked Minecraft anchor; null while this soft body is retained asleep. */
@@ -117,6 +125,29 @@ public class SoftBodyVehicle {
     public double entityX = 0.0;
     public double entityY = 0.0;
     public double entityZ = 0.0;
+
+    /**
+     * Runtime collision softness for authored body/suspension beams. Above 1.0
+     * lowers beam stiffness and plastic yield load so impacts deform the body
+     * more like a soft BeamNG crumple zone; 1.0 leaves authored values intact.
+     * Wheel-bound hub/tire beams are excluded so the pressure wheel stays stable.
+     */
+    public float collisionSoftness() {
+        return collisionSoftness;
+    }
+
+    public void setCollisionSoftness(float softness) {
+        collisionSoftness = clampCollisionSoftness(softness);
+    }
+
+    public void resetCollisionSoftness() {
+        collisionSoftness = COLLISION_SOFTNESS_DEFAULT;
+    }
+
+    private static float clampCollisionSoftness(float softness) {
+        if (!Float.isFinite(softness)) return COLLISION_SOFTNESS_DEFAULT;
+        return Math.max(COLLISION_SOFTNESS_MIN, Math.min(COLLISION_SOFTNESS_MAX, softness));
+    }
 
     public SoftBodyVehicle(String vehicleNamespace) {
         electrics.register(ElectricSignals.STEERING_INPUT);

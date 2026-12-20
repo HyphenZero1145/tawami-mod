@@ -89,9 +89,26 @@ file has these sections:
     "enabled": true,
     "steeringDeadzone": 0.15,
     "triggerDeadzone": 0.05
+  },
+  "collision": {
+    "softness": 1.0,
+    "relaxation": 1.0,
+    "plasticRelaxation": 1.0
   }
 }
 ```
+
+### `collision` — crash softness
+
+`collision.softness` sets the default collision softness for newly spawned
+vehicles. `1.0` keeps the authored BeamNG beam response; values up to `2.0`
+lower the body-beam stiffness, damping and plastic yield load so impacts
+crumple more easily, while values down to `0.5` stiffen the body.
+`collision.relaxation` is the contact penetration relaxation (0.05–1.0, default
+`1.0`) and `collision.plasticRelaxation` is the plastic deformation relaxation
+per substep (0.05–1.0, default `1.0`). The same controls are available in the
+in-game Tawami menu (default key `K` or `/tawami menu`): Collision Softness on
+the Vehicle page and the two relaxation sliders on the Debug page.
 
 ### `diagnostics` — impact event tracing
 
@@ -356,7 +373,7 @@ Working so far:
 - Multiplayer keeps the last state when a driver disconnects; door/hood latches
   and boost pressure are not synced, and lights do not light up the surroundings
 - Gamepad support is untested on some PS4/DS4 hardware and drivers
-- See [CHANGELOG.md](CHANGELOG.md) for the `alpha v0.2.1` feature notes
+- See [CHANGELOG.md](CHANGELOG.md) for the `alpha v0.2.2` feature notes
 
 ---
 

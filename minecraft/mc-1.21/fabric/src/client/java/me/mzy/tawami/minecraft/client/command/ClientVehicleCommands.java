@@ -7,6 +7,7 @@ import com.mojang.brigadier.context.CommandContext;
 import me.mzy.tawami.assets.material.VehiclePaintColor;
 import me.mzy.tawami.assets.vehicle.VehicleCatalog;
 import me.mzy.tawami.minecraft.client.input.VehicleInputHandler;
+import me.mzy.tawami.minecraft.client.ui.TawamiMenuScreen;
 import me.mzy.tawami.simulation.physics.electrics.ElectricSignals;
 import net.minecraft.client.MinecraftClient;
 import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
@@ -46,6 +47,11 @@ public final class ClientVehicleCommands {
                     .then(pcArgument);
             dispatcher.register(ClientCommandManager.literal("spawnvehicle").then(nameArgument));
             dispatcher.register(ClientCommandManager.literal("tawami")
+                    .then(ClientCommandManager.literal("menu").executes(context -> {
+                        MinecraftClient client = MinecraftClient.getInstance();
+                        client.setScreen(new TawamiMenuScreen(catalog));
+                        return 1;
+                    }))
                     .then(ClientCommandManager.literal("transmission")
                             .then(ClientCommandManager.literal("sport").executes(context ->
                                     setTransmission(context, ElectricSignals.SHIFT_MODE, true, "Sport mode")))

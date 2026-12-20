@@ -37,6 +37,10 @@ public final class LatchDebugRenderer {
         enabled = value;
     }
 
+    public static boolean isEnabled() {
+        return enabled;
+    }
+
     public static void register() {
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
             MinecraftClient client = MinecraftClient.getInstance();

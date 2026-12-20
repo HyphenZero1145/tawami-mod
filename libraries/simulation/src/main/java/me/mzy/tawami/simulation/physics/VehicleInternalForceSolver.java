@@ -55,6 +55,10 @@ public final class VehicleInternalForceSolver {
     private final float[] simdSpring = new float[8], simdTotal = new float[8], simdInvDist = new float[8];
     private final float[] simdDx = new float[8], simdDy = new float[8], simdDz = new float[8];
     private final boolean[] simdActive = new boolean[8];
+    private float stiffnessScale = 1.0f;
+    private float dampingScale = 1.0f;
+    private float yieldScale = 1.0f;
+    private boolean beamTuningActive;
 
     public VehicleInternalForceSolver(SoftBodyVehicle vehicle) {
         this.v = vehicle;
@@ -77,6 +81,13 @@ public final class VehicleInternalForceSolver {
             v.physicsEventTraceBreakCommitNanos = 0L;
             profile.begin();
         }
+        // Capture collision softness once per sub-step; authored arrays remain untouched.
+        float softness = v.collisionSoftness();
+        beamTuningActive = softness != 1.0f;
+        stiffnessScale = 1.0f / softness;
+        dampingScale = 1.0f / (float) Math.sqrt(softness);
+        yieldScale = 1.0f / softness;
+
         // Actuator commands arrive from the MC/controller thread. Drain them here,
         // on the thread that owns this sub-step, so the SoA damping arrays are never
         // mutated concurrently.
@@ -324,11 +335,11 @@ public final class VehicleInternalForceSolver {
      * damper, so beams without a split behave exactly as before.
      */
     private static float twoSlopeDampingForce(BoundedBeamContainer beams, int beam, boolean rebound,
-                                              float slowDamp, float split, float velocity) {
+                                              float slowDamp, float fastDampScale, float split, float velocity) {
         float excess = Math.max(0.0f, Math.abs(velocity) - split);
         if (excess <= 0.0f) return slowDamp * velocity;
         // Most beams stay on the slow branch; load its other channel only when needed.
-        float fastDamp = rebound ? beams.dampReboundFast[beam] : beams.dampFast[beam];
+        float fastDamp = (rebound ? beams.dampReboundFast[beam] : beams.dampFast[beam]) * fastDampScale;
         return slowDamp * velocity + Math.signum(velocity) * (fastDamp - slowDamp) * excess;
     }
 
@@ -343,6 +354,7 @@ public final class VehicleInternalForceSolver {
         BeamContainer beams = v.normalBeams;
         NormalBeamPacketPlan plan = v.normalBeamPacketPlan;
         NormalBeamMode mode = v.normalBeamMode;
+        if (beamTuningActive) mode = NormalBeamMode.SCALAR;
         if (mode.isSimd() && !v.normalBeamSimdAvailable) mode = NormalBeamMode.SCALAR;
         if (mode != NormalBeamMode.SCALAR && (plan == null || !plan.matches(beams))) {
             mode = NormalBeamMode.SCALAR;
@@ -385,7 +397,8 @@ public final class VehicleInternalForceSolver {
             float neutralRestLength = normalBeams.restLength[i];
             float rawActuationRatio = normalBeams.actuationRatio[i];
             float restL = neutralRestLength * rawActuationRatio;
-            float activeSpring = normalBeams.spring[i];
+            boolean tunable = beamTuningActive && normalBeams.wheelId[i] < 0;
+            float activeSpring = normalBeams.spring[i] * (tunable ? stiffnessScale : 1.0f);
             float springForce = activeSpring * (dist - restL);
 
             float vx = nodes.velX[n2] - nodes.velX[n1];
@@ -393,7 +406,7 @@ public final class VehicleInternalForceSolver {
             float vz = nodes.velZ[n2] - nodes.velZ[n1];
             float relVel = (vx*dx + vy*dy + vz*dz) * invDist;
 
-            float activeDamp = normalBeams.damp[i];
+            float activeDamp = normalBeams.damp[i] * (tunable ? dampingScale : 1.0f);
             float dampVelocity = normalBeams.dampingCutoffEnabled(i)
                     ? normalBeams.filteredDampingVelocity(i, relVel) : relVel;
             float dampForce = activeDamp * dampVelocity;
@@ -406,10 +419,11 @@ public final class VehicleInternalForceSolver {
                 continue;
             }
 
-            float yieldLoad = normalBeams.deform[i];
+            float yieldFactor = tunable ? yieldScale : 1.0f;
+            float yieldLoad = normalBeams.deform[i] * yieldFactor;
             float absSpringForce = Math.abs(springForce);
             if (activeSpring > KINDA_SMALL_NUMBER && absSpringForce > yieldLoad) {
-                float maxDeform = normalBeams.maxDeform[i];
+                float maxDeform = normalBeams.maxDeform[i] * yieldFactor;
                 if (v.physicsEventTraceEnabled) v.internalForceProfile.increment(PLASTIC_CANDIDATES);
                 float permanentDelta = plasticDeltaFromExcess(absSpringForce - yieldLoad,
                         yieldLoad, maxDeform,
@@ -423,7 +437,7 @@ public final class VehicleInternalForceSolver {
                     float appliedDelta = Math.abs(newRestLength - neutralRestLength) * actuationRatio;
                     normalBeams.restLength[i] = newRestLength;
                     normalBeams.deform[i] = hardenDeform(yieldLoad, maxDeform,
-                            activeSpring, appliedDelta);
+                            activeSpring, appliedDelta) / yieldFactor;
                 }
             }
 
@@ -526,7 +540,8 @@ public final class VehicleInternalForceSolver {
 
             if (dist > restL) continue;
 
-            float activeSpring = supportBeams.spring[i];
+            boolean tunable = beamTuningActive && supportBeams.wheelId[i] < 0;
+            float activeSpring = supportBeams.spring[i] * (tunable ? stiffnessScale : 1.0f);
             float springForce = activeSpring * (dist - restL);
 
             float vx = nodes.velX[n2] - nodes.velX[n1];
@@ -534,7 +549,7 @@ public final class VehicleInternalForceSolver {
             float vz = nodes.velZ[n2] - nodes.velZ[n1];
             float relVel = (vx*dx + vy*dy + vz*dz) * invDist;
 
-            float activeDamp = supportBeams.damp[i];
+            float activeDamp = supportBeams.damp[i] * (tunable ? dampingScale : 1.0f);
             float dampVelocity = supportBeams.dampingCutoffEnabled(i)
                     ? supportBeams.filteredDampingVelocity(i, relVel) : relVel;
             float dampForce = activeDamp * dampVelocity;
@@ -547,10 +562,11 @@ public final class VehicleInternalForceSolver {
                 continue;
             }
 
-            float yieldLoad = supportBeams.deform[i];
+            float yieldFactor = tunable ? yieldScale : 1.0f;
+            float yieldLoad = supportBeams.deform[i] * yieldFactor;
             float absSpringForce = Math.abs(springForce);
             if (activeSpring > KINDA_SMALL_NUMBER && absSpringForce > yieldLoad) {
-                float maxDeform = supportBeams.maxDeform[i];
+                float maxDeform = supportBeams.maxDeform[i] * yieldFactor;
                 if (v.physicsEventTraceEnabled) v.internalForceProfile.increment(PLASTIC_CANDIDATES);
                 float permanentDelta = plasticDeltaFromExcess(absSpringForce - yieldLoad,
                         yieldLoad, maxDeform,
@@ -562,7 +578,7 @@ public final class VehicleInternalForceSolver {
                     float appliedDelta = Math.abs(newRestLength - restL);
                     supportBeams.restLength[i] = newRestLength;
                     supportBeams.deform[i] = hardenDeform(yieldLoad, maxDeform,
-                            activeSpring, appliedDelta);
+                            activeSpring, appliedDelta) / yieldFactor;
                 }
             }
 
@@ -594,7 +610,8 @@ public final class VehicleInternalForceSolver {
             float invDist = 1.0f / dist;
 
             float restL = boundedBeams.restLength[i];
-            float activeSpring = boundedBeams.spring[i];
+            boolean tunable = beamTuningActive && boundedBeams.wheelId[i] < 0;
+            float activeSpring = boundedBeams.spring[i] * (tunable ? stiffnessScale : 1.0f);
             float springForce = activeSpring * (dist - restL);
             float plasticStiffness = activeSpring;
 
@@ -617,11 +634,14 @@ public final class VehicleInternalForceSolver {
             // authored; compression always keeps the common beamDampVelocitySplit.
             float split = isRebound
                     ? boundedBeams.dampVelocitySplitRebound[i] : boundedBeams.dampVelocitySplit[i];
-            float slowDamp = isRebound ? boundedBeams.dampRebound[i] : boundedBeams.damp[i];
+            float slowDamp = (isRebound ? boundedBeams.dampRebound[i] : boundedBeams.damp[i])
+                    * (tunable ? dampingScale : 1.0f);
 
             float dampVelocity = boundedBeams.dampingCutoffEnabled(i)
                     ? boundedBeams.filteredDampingVelocity(i, relVel) : relVel;
-            float dampForce = twoSlopeDampingForce(boundedBeams, i, isRebound, slowDamp, split, dampVelocity);
+            float dampScale = tunable ? dampingScale : 1.0f;
+            float dampForce = twoSlopeDampingForce(boundedBeams, i, isRebound, slowDamp,
+                    dampScale, split, dampVelocity);
 
             float shortBoundary = boundedBeams.shortBoundary(i, restL);
             float longBoundary = boundedBeams.longBoundary(i, restL);
@@ -641,7 +661,7 @@ public final class VehicleInternalForceSolver {
 
             if (penetration > 0.0f) {
                 float boundZone = boundedBeams.boundZone[i];
-                float limitSpring = boundedBeams.limitSpring[i];
+                float limitSpring = boundedBeams.limitSpring[i] * (tunable ? stiffnessScale : 1.0f);
                 float limitBlend = boundZone > 0.0f ? Math.min(1.0f, penetration / boundZone) : 1.0f;
 
                 float effectiveSpring = activeSpring
@@ -654,8 +674,9 @@ public final class VehicleInternalForceSolver {
                 // the ordinary channel already chosen above. The blend runs on the
                 // force rather than the coefficient so the two-slope curve keeps its
                 // continuity; for a linear channel the two are identical.
-                float limitDamp = isRebound
-                        ? boundedBeams.limitDampRebound[i] : boundedBeams.limitDamp[i];
+                float limitDamp = (isRebound
+                        ? boundedBeams.limitDampRebound[i] : boundedBeams.limitDamp[i])
+                        * (tunable ? dampingScale : 1.0f);
                 dampForce += limitBlend * (limitDamp * dampVelocity - dampForce);
             }
 
@@ -667,10 +688,11 @@ public final class VehicleInternalForceSolver {
                 continue;
             }
 
-            float yieldLoad = boundedBeams.deform[i];
+            float yieldFactor = tunable ? yieldScale : 1.0f;
+            float yieldLoad = boundedBeams.deform[i] * yieldFactor;
             float absSpringForce = Math.abs(springForce);
             if (plasticStiffness > KINDA_SMALL_NUMBER && absSpringForce > yieldLoad) {
-                float maxDeform = boundedBeams.maxDeform[i];
+                float maxDeform = boundedBeams.maxDeform[i] * yieldFactor;
                 if (v.physicsEventTraceEnabled) v.internalForceProfile.increment(PLASTIC_CANDIDATES);
                 float permanentDelta = plasticDeltaFromExcess(absSpringForce - yieldLoad,
                         yieldLoad, maxDeform,
@@ -682,7 +704,7 @@ public final class VehicleInternalForceSolver {
                     float appliedDelta = Math.abs(newRestLength - restL);
                     boundedBeams.restLength[i] = newRestLength;
                     boundedBeams.deform[i] = hardenDeform(yieldLoad, maxDeform,
-                            plasticStiffness, appliedDelta);
+                            plasticStiffness, appliedDelta) / yieldFactor;
                 }
             }
 
@@ -758,9 +780,10 @@ public final class VehicleInternalForceSolver {
                 dampVel = lBeams.filteredDampingVelocity(i, (float) dampVel);
             }
 
-            double activeSpring = lBeams.spring[i];
+            boolean tunable = beamTuningActive && lBeams.wheelId[i] < 0;
+            double activeSpring = lBeams.spring[i] * (tunable ? stiffnessScale : 1.0);
             double springForce = activeSpring * (dist - targetDist);
-            double dampForce = lBeams.damp[i] * dampVel;
+            double dampForce = lBeams.damp[i] * (tunable ? dampingScale : 1.0) * dampVel;
             double totalForce = springForce + dampForce;
 
             double absTotalForce = Math.abs(totalForce);
@@ -770,11 +793,13 @@ public final class VehicleInternalForceSolver {
             }
 
             double absSpringForce = Math.abs(springForce);
-            if (activeSpring > KINDA_SMALL_NUMBER && absSpringForce > lBeams.deform[i]) {
-                float maxDeform = lBeams.maxDeform[i];
+            double yieldFactor = tunable ? yieldScale : 1.0;
+            double yieldLoad = lBeams.deform[i] * yieldFactor;
+            if (activeSpring > KINDA_SMALL_NUMBER && absSpringForce > yieldLoad) {
+                float maxDeform = (float) (lBeams.maxDeform[i] * yieldFactor);
                 if (v.physicsEventTraceEnabled) v.internalForceProfile.increment(PLASTIC_CANDIDATES);
-                double permanentDelta = plasticDeltaFromExcess(absSpringForce - lBeams.deform[i],
-                        lBeams.deform[i], maxDeform,
+                double permanentDelta = plasticDeltaFromExcess(absSpringForce - yieldLoad,
+                        yieldLoad, maxDeform,
                         activeSpring, plasticRelaxation);
                 if (permanentDelta > 0.0) {
                     if (v.physicsEventTraceEnabled) v.internalForceProfile.increment(OTHER_PLASTIC);
@@ -783,8 +808,8 @@ public final class VehicleInternalForceSolver {
                     double appliedDelta = Math.abs(newTargetDist - targetDist);
                     double newRestCos = (l1Sq + l2Sq - newTargetDist * newTargetDist) / (2.0 * l1 * l2);
                     lBeams.restCosTheta[i] = (float) Math.clamp(newRestCos, -1.0, 1.0);
-                    lBeams.deform[i] = (float) hardenDeform(lBeams.deform[i], maxDeform,
-                            activeSpring, appliedDelta);
+                    lBeams.deform[i] = (float) (hardenDeform(yieldLoad, maxDeform,
+                            activeSpring, appliedDelta) / yieldFactor);
                 }
             }
 
@@ -856,6 +881,12 @@ public final class VehicleInternalForceSolver {
                 }
             }
 
+            boolean tunable = beamTuningActive && anisotropicBeams.wheelId[i] < 0;
+            if (tunable) {
+                activeSpring *= stiffnessScale;
+                activeDamp *= dampingScale;
+            }
+
             float springForce = activeSpring * (dist - restL);
 
             float vx = nodes.velX[n2] - nodes.velX[n1];
@@ -875,11 +906,13 @@ public final class VehicleInternalForceSolver {
             }
 
             float absSpringForce = Math.abs(springForce);
-            if (activeSpring > KINDA_SMALL_NUMBER && absSpringForce > anisotropicBeams.deform[i]) {
-                float maxDeform = anisotropicBeams.maxDeform[i];
+            float yieldFactor = tunable ? yieldScale : 1.0f;
+            float yieldLoad = anisotropicBeams.deform[i] * yieldFactor;
+            if (activeSpring > KINDA_SMALL_NUMBER && absSpringForce > yieldLoad) {
+                float maxDeform = anisotropicBeams.maxDeform[i] * yieldFactor;
                 if (v.physicsEventTraceEnabled) v.internalForceProfile.increment(PLASTIC_CANDIDATES);
-                float permanentDelta = plasticDeltaFromExcess(absSpringForce - anisotropicBeams.deform[i],
-                        anisotropicBeams.deform[i], maxDeform,
+                float permanentDelta = plasticDeltaFromExcess(absSpringForce - yieldLoad,
+                        yieldLoad, maxDeform,
                         activeSpring, plasticRelaxation);
                 if (permanentDelta > 0.0f) {
                     if (v.physicsEventTraceEnabled) v.internalForceProfile.increment(OTHER_PLASTIC);
@@ -887,8 +920,8 @@ public final class VehicleInternalForceSolver {
                             restL + Math.signum(springForce) * permanentDelta);
                     float appliedDelta = Math.abs(newRestLength - restL);
                     anisotropicBeams.restLength[i] = newRestLength;
-                    anisotropicBeams.deform[i] = hardenDeform(anisotropicBeams.deform[i], maxDeform,
-                            activeSpring, appliedDelta);
+                    anisotropicBeams.deform[i] = hardenDeform(yieldLoad, maxDeform,
+                            activeSpring, appliedDelta) / yieldFactor;
                 }
             }
 

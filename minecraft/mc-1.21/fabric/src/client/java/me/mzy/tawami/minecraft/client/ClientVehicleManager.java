@@ -179,6 +179,7 @@ public final class ClientVehicleManager {
 
         SoftBodyVehicle softBody = new SoftBodyVehicle(rootPart);
         softBody.setWorldOrigin(vehicleEntity.getX(), vehicleEntity.getY(), vehicleEntity.getZ());
+        softBody.setCollisionSoftness((float) TawamiConfigManager.get().collision.softness);
         Map<String, com.google.gson.JsonObject> localRegistry = new HashMap<>();
         List<File> assetRoots = TawamiConfigManager.assetRoots();
 
@@ -595,6 +596,24 @@ public final class ClientVehicleManager {
     public static SoftBodyVehicle getVehicle(int entityId) {
         ManagedVehicle managed = TRACKED_VEHICLES.get(entityId);
         return managed != null && managed.active ? managed.softBody : null;
+    }
+
+    /** Closest active tracked vehicle to {@code reference}, or null when none is in range. */
+    public static SoftBodyVehicle nearestVehicle(Entity reference, double maxDistance) {
+        if (reference == null || !(maxDistance > 0.0)) return null;
+        double bestSquared = maxDistance * maxDistance;
+        SoftBodyVehicle nearest = null;
+        for (ManagedVehicle managed : TRACKED_VEHICLES.values()) {
+            PhysicsVehicleEntity entity = managed.entity;
+            if (!managed.active || entity == null || entity.isRemoved()
+                    || entity.getWorld() != reference.getWorld()) continue;
+            double distanceSquared = entity.squaredDistanceTo(reference);
+            if (distanceSquared <= bestSquared) {
+                bestSquared = distanceSquared;
+                nearest = managed.softBody;
+            }
+        }
+        return nearest;
     }
 
     public record LatchTarget(SoftBodyVehicle vehicle, SoftBodyVehicle.LatchHandle handle,

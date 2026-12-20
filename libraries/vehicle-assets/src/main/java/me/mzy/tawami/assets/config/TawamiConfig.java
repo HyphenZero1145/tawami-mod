@@ -33,6 +33,7 @@ public final class TawamiConfig {
     public Gamepad gamepad = new Gamepad();
     public Diagnostics diagnostics = new Diagnostics();
     public VehicleCache vehicleCache = new VehicleCache();
+    public Collision collision = new Collision();
 
     public static final class Conflict {
         public boolean notify = false;
@@ -54,6 +55,19 @@ public final class TawamiConfig {
         public int sleepingMemoryMiB = 512;
         /** Emergency eviction starts when the JVM heap reaches this fraction. */
         public double heapHighWatermark = 0.85;
+    }
+
+    public static final class Collision {
+        /**
+         * Default collision softness for newly spawned vehicles. 1.0 preserves
+         * the authored BeamNG beam response; higher values deform more easily
+         * (softer collision), lower values stiffen the body.
+         */
+        public double softness = 1.0;
+        /** Contact penetration relaxation (PBD relaxation); lower cushions impacts. */
+        public double relaxation = 1.0;
+        /** Global plastic deformation relaxation per substep; 1.0 is authored default. */
+        public double plasticRelaxation = 1.0;
     }
 
     /**
@@ -242,6 +256,22 @@ public final class TawamiConfig {
         }
     }
 
+    /** Persists the current settings while preserving the existing config filename. */
+    public static boolean save(Path configDir, TawamiConfig config) {
+        if (configDir == null || config == null) {
+            return false;
+        }
+        try {
+            Files.createDirectories(configDir);
+            writeAtomically(configDir.resolve(FILE_NAME), GSON.toJson(config));
+            return true;
+        } catch (Exception e) {
+            System.err.println("[Tawami] Failed to save config " + configDir.resolve(FILE_NAME)
+                    + ": " + e.getMessage());
+            return false;
+        }
+    }
+
     private TawamiConfig normalize() {
         if (assetRoots == null || assetRoots.isEmpty()) {
             assetRoots = new ArrayList<>(List.of(DEFAULT_ROOT));
@@ -260,6 +290,24 @@ public final class TawamiConfig {
         }
         if (vehicleCache == null) {
             vehicleCache = new VehicleCache();
+        }
+        if (collision == null) {
+            collision = new Collision();
+        }
+        if (!Double.isFinite(collision.softness)
+                || collision.softness < 0.5
+                || collision.softness > 2.0) {
+            collision.softness = 1.0;
+        }
+        if (!Double.isFinite(collision.relaxation)
+                || collision.relaxation < 0.05
+                || collision.relaxation > 1.0) {
+            collision.relaxation = 1.0;
+        }
+        if (!Double.isFinite(collision.plasticRelaxation)
+                || collision.plasticRelaxation < 0.05
+                || collision.plasticRelaxation > 1.0) {
+            collision.plasticRelaxation = 1.0;
         }
         vehicleCache.sleepingMemoryMiB = Math.max(0, vehicleCache.sleepingMemoryMiB);
         if (!Double.isFinite(vehicleCache.heapHighWatermark)
