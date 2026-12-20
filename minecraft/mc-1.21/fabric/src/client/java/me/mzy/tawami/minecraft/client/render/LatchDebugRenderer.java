@@ -12,18 +12,24 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
 
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
-/** Draws the same volumes used by the Use action plus always-on interaction markers. */
+/** Draws debug latch volumes and the soft proximity highlight for interaction buttons. */
 public final class LatchDebugRenderer {
     private static final int AVAILABLE = 0xFFFFB84D;
     private static final int AIMED = 0xFF67FF91;
-    private static final int MARKER_AVAILABLE = 0xFF9C7138;
-    private static final int MARKER_HIGHLIGHT = 0xFF67FF91;
+    private static final int GLOW_RGB = 0x67FF91;
     private static final int CIRCLE_SEGMENTS = 24;
-    private static final int MARKER_SEGMENTS = 12;
-    private static final double MARKER_RANGE = 6.0;
+    private static final int GLOW_LAYERS = 4;
     private static boolean enabled;
+
+    /** Per-button smoothed visibility so the glow fades in and out instead of popping. */
+    private static final Map<String, Float> glowAlpha = new HashMap<>();
+    private static long lastFrameNanos;
+    private static float glowPulsePhase;
 
     private LatchDebugRenderer() {}
 
@@ -37,104 +43,159 @@ public final class LatchDebugRenderer {
             if (client.player == null || client.world == null) return;
             float tickDelta = context.tickCounter().getTickDelta(true);
             var targets = ClientVehicleManager.latchTargets(client.player, tickDelta);
-            if (targets.isEmpty()) return;
+            if (targets.isEmpty()) {
+                decayAll(1.0f);
+                return;
+            }
             var aimed = VehicleInputHandler.findAimedLatch(client, tickDelta, targets);
             var cameraPos = context.camera().getPos();
             Vector3d camera = new Vector3d(cameraPos.x, cameraPos.y, cameraPos.z);
-            Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
-            VertexConsumer lines = context.consumers().getBuffer(RenderLayer.getLines());
 
-            if (!enabled) {
-                if (client.currentScreen != null) return;
-                Vector3f forward = new Vector3f(0.0f, 0.0f, 1.0f)
-                        .rotate(context.camera().getRotation());
-                Vector3d ray = new Vector3d(forward.x, forward.y, forward.z);
-                if (ray.lengthSquared() > 1.0e-10) ray.normalize();
-                double reach = client.player.getEntityInteractionRange() + 0.75;
-                ClientVehicleManager.LatchTarget highlighted = aimed != null ? aimed
-                        : findNearbyLatch(targets, camera, ray, reach);
-                renderMarkers(lines, matrix, camera, targets, aimed, highlighted);
+            if (enabled) {
+                Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
+                VertexConsumer lines = context.consumers().getBuffer(RenderLayer.getLines());
+                for (var target : targets) {
+                    var volume = target.volume();
+                    if (volume.origin().distanceSquared(camera) > 32.0 * 32.0) continue;
+                    int color = target == aimed ? AIMED : AVAILABLE;
+                    if (volume.radius() > 0) {
+                        sphere(lines, matrix, volume, camera, color);
+                    } else {
+                        box(lines, matrix, volume, camera, color);
+                    }
+                }
+                return;
+            }
+            if (client.currentScreen != null) {
+                decayAll(1.0f);
                 return;
             }
 
-            ClientVehicleManager.LatchTarget hovered = aimed != null ? aimed
-                    : findNearbyLatch(targets, camera, ray(context.camera()),
-                            client.player.getEntityInteractionRange() + 0.75);
+            long now = System.nanoTime();
+            float dt = lastFrameNanos == 0L ? 0.016f
+                    : (float) Math.max(0.0, Math.min(0.1, (now - lastFrameNanos) / 1_000_000_000.0));
+            lastFrameNanos = now;
+            glowPulsePhase += dt * 4.2f;
+
+            Vector3d ray = ray(context.camera());
+            double reach = client.player.getEntityInteractionRange() + 0.75;
+            Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
+            VertexConsumer quads = context.consumers().getBuffer(RenderLayer.getDebugQuads());
+            Vector3f right = new Vector3f(1.0f, 0.0f, 0.0f).rotate(context.camera().getRotation());
+            Vector3f up = new Vector3f(0.0f, 1.0f, 0.0f).rotate(context.camera().getRotation());
+            Vector3d rightVector = new Vector3d(right.x, right.y, right.z).normalize();
+            Vector3d upVector = new Vector3d(up.x, up.y, up.z).normalize();
+
+            // Smooth the visibility of every interaction button toward its current
+            // cursor proximity; old buttons fade out smoothly when the cursor leaves.
+            Map<String, Float> nextAlpha = new HashMap<>();
+            Map<String, ClientVehicleManager.LatchTarget> byKey = new HashMap<>();
             for (var target : targets) {
-                var volume = target.volume();
-                if (volume.origin().distanceSquared(camera) > 32.0 * 32.0) continue;
-                int color = target == aimed || target == hovered ? AIMED : AVAILABLE;
-                if (volume.radius() > 0) {
-                    sphere(lines, matrix, volume, camera, color, CIRCLE_SEGMENTS,
-                            volume.radius());
-                } else {
-                    box(lines, matrix, volume, camera, color);
-                }
+                String key = key(target);
+                byKey.put(key, target);
+                LatchTrigger.Volume volume = target.volume();
+                Vector3d toCenter = volume.center().sub(camera, new Vector3d());
+                double along = toCenter.dot(ray);
+                double perpendicularSq = Math.max(0.0, toCenter.lengthSquared() - along * along);
+                float proximity = target == aimed ? 1.0f
+                        : proximityFactor(along, perpendicularSq, volume.boundingRadius(), reach);
+                float previous = glowAlpha.getOrDefault(key, 0.0f);
+                float blend = 1.0f - (float) Math.exp(-dt * (proximity > previous ? 10.0f : 7.0f));
+                nextAlpha.put(key, previous + (proximity - previous) * blend);
+            }
+            Iterator<Map.Entry<String, Float>> fading = glowAlpha.entrySet().iterator();
+            while (fading.hasNext()) {
+                var entry = fading.next();
+                if (nextAlpha.containsKey(entry.getKey())) continue;
+                float next = entry.getValue() * (float) Math.exp(-dt * 7.0f);
+                if (next <= 0.01f) fading.remove();
+                else entry.setValue(next);
+            }
+            glowAlpha.putAll(nextAlpha);
+
+            for (var entry : nextAlpha.entrySet()) {
+                float alpha = entry.getValue();
+                if (alpha <= 0.01f) continue;
+                var target = byKey.get(entry.getKey());
+                if (target == null) continue;
+                LatchTrigger.Volume volume = target.volume();
+                Vector3d center = volume.center();
+                double distance = center.distance(camera);
+                if (distance > 6.0 || distance < 1.0e-4) continue;
+                double size = Math.max(0.055, Math.min(0.15, distance * 0.030));
+                float pulse = 0.94f + 0.06f * (float) Math.sin(glowPulsePhase + entry.getKey().hashCode());
+                drawSoftGlow(quads, matrix, center.sub(camera, new Vector3d()), rightVector, upVector,
+                        size * pulse, alpha);
             }
         });
+    }
+
+    private static void decayAll(float ignored) {
+        glowAlpha.clear();
+        lastFrameNanos = 0L;
+    }
+
+    private static String key(ClientVehicleManager.LatchTarget target) {
+        if (target.trigger() != null) return "trigger:" + target.trigger().id();
+        var handle = target.handle();
+        return "handle:" + handle.latchGroup() + ":" + handle.node();
+    }
+
+    static float proximityFactor(double along, double perpendicularSq, double boundingRadius, double reach) {
+        if (!(along > 0.0) || along > reach || !Double.isFinite(perpendicularSq)) return 0.0f;
+        double tolerance = Math.max(0.28, boundingRadius * 0.75 + 0.18);
+        double influence = tolerance * 1.6;
+        double perpendicular = Math.sqrt(Math.max(0.0, perpendicularSq));
+        if (perpendicular >= influence) return 0.0f;
+        float t = (float) (1.0 - perpendicular / influence);
+        return t * t * (3.0f - 2.0f * t);
+    }
+
+    /**
+     * Soft radial glow billboard: several nested camera-facing translucent quads
+     * fade toward the edge, so the interaction button "develops" gradually as
+     * the cursor approaches instead of drawing an outline.
+     */
+    private static void drawSoftGlow(VertexConsumer quads, Matrix4f matrix, Vector3dc center,
+                                     Vector3dc right, Vector3dc up, double radius, float alpha) {
+        int rgb = GLOW_RGB;
+        for (int layer = GLOW_LAYERS; layer >= 1; layer--) {
+            float scale = layer / (float) GLOW_LAYERS;
+            double r = radius * scale;
+            float layerAlpha = alpha * (0.13f + 0.12f * (1.0f - scale));
+            int color = (Math.max(0, Math.min(255, Math.round(layerAlpha * 255.0f))) << 24) | rgb;
+            Vector3d corner0 = point(center, right, up, -r, -r);
+            Vector3d corner1 = point(center, right, up, r, -r);
+            Vector3d corner2 = point(center, right, up, r, r);
+            Vector3d corner3 = point(center, right, up, -r, r);
+            vertex(quads, matrix, corner0, color);
+            vertex(quads, matrix, corner1, color);
+            vertex(quads, matrix, corner2, color);
+            vertex(quads, matrix, corner3, color);
+        }
+        // Bright small core so the highlighted point reads as a glowing button.
+        double core = radius * 0.22;
+        int coreColor = (Math.max(0, Math.min(255, Math.round(alpha * 190.0f))) << 24) | rgb;
+        vertex(quads, matrix, point(center, right, up, -core, -core), coreColor);
+        vertex(quads, matrix, point(center, right, up, core, -core), coreColor);
+        vertex(quads, matrix, point(center, right, up, core, core), coreColor);
+        vertex(quads, matrix, point(center, right, up, -core, core), coreColor);
+    }
+
+    private static Vector3d point(Vector3dc center, Vector3dc right, Vector3dc up, double x, double y) {
+        return new Vector3d(center)
+                .fma(x, right)
+                .fma(y, up);
+    }
+
+    private static void vertex(VertexConsumer quads, Matrix4f matrix, Vector3dc p, int color) {
+        quads.vertex(matrix, (float) p.x(), (float) p.y(), (float) p.z()).color(color);
     }
 
     private static Vector3d ray(net.minecraft.client.render.Camera camera) {
         Vector3f forward = new Vector3f(0.0f, 0.0f, 1.0f).rotate(camera.getRotation());
         Vector3d ray = new Vector3d(forward.x, forward.y, forward.z);
         return ray.lengthSquared() > 1.0e-10 ? ray.normalize() : new Vector3d(0.0, 0.0, 1.0);
-    }
-
-    /**
-     * Always-on interaction button display: nearby latch triggers get a small
-     * world-space ring at their center, and the trigger under/near the crosshair
-     * is enlarged and switched to the bright highlight color.
-     */
-    private static void renderMarkers(VertexConsumer lines, Matrix4f matrix, Vector3dc camera,
-                                      List<ClientVehicleManager.LatchTarget> targets,
-                                      ClientVehicleManager.LatchTarget aimed,
-                                      ClientVehicleManager.LatchTarget highlighted) {
-        double pulse = 0.5 + 0.5 * Math.sin(System.nanoTime() * 1.0e-8);
-        for (var target : targets) {
-            LatchTrigger.Volume volume = target.volume();
-            Vector3d center = volume.center();
-            double distance = center.distance(camera);
-            if (distance > MARKER_RANGE || distance < 1.0e-4) continue;
-            boolean active = target == aimed || (highlighted != null && target == highlighted);
-            // Constant-ish screen size, clamped so close/far triggers stay readable.
-            double markerRadius = active
-                    ? Math.max(0.055, Math.min(0.16, distance * 0.032))
-                    : Math.max(0.035, Math.min(0.10, distance * 0.020));
-            if (active) {
-                markerRadius *= 1.0 + 0.08 * pulse;
-            }
-            int color = active ? MARKER_HIGHLIGHT : MARKER_AVAILABLE;
-            sphere(lines, matrix, center, camera, markerRadius, color, MARKER_SEGMENTS);
-            if (active) {
-                // Inner dot + outer pulse ring reinforce the hovered button.
-                sphere(lines, matrix, center, camera, markerRadius * 0.42, MARKER_HIGHLIGHT,
-                        MARKER_SEGMENTS);
-                sphere(lines, matrix, center, camera, markerRadius * 1.45, MARKER_HIGHLIGHT,
-                        MARKER_SEGMENTS);
-            }
-        }
-    }
-
-    private static ClientVehicleManager.LatchTarget findNearbyLatch(
-            List<ClientVehicleManager.LatchTarget> targets,
-            Vector3dc origin, Vector3dc direction, double reach) {
-        ClientVehicleManager.LatchTarget best = null;
-        double bestScore = Double.MAX_VALUE;
-        for (var target : targets) {
-            LatchTrigger.Volume volume = target.volume();
-            Vector3d toCenter = volume.center().sub(origin, new Vector3d());
-            double along = toCenter.dot(direction);
-            if (!(along > 0.0) || along > reach) continue;
-            double perpendicularSq = Math.max(0.0, toCenter.lengthSquared() - along * along);
-            double tolerance = Math.max(0.28, volume.boundingRadius() * 0.75 + 0.18);
-            if (perpendicularSq > tolerance * tolerance) continue;
-            double score = perpendicularSq / (tolerance * tolerance);
-            if (score < bestScore) {
-                bestScore = score;
-                best = target;
-            }
-        }
-        return best;
     }
 
     private static void box(VertexConsumer lines, Matrix4f matrix, LatchTrigger.Volume volume,
@@ -149,26 +210,20 @@ public final class LatchDebugRenderer {
     }
 
     private static void sphere(VertexConsumer lines, Matrix4f matrix, LatchTrigger.Volume volume,
-                               Vector3dc camera, int color, int segments, double radius) {
+                               Vector3dc camera, int color) {
         Vector3d center = volume.origin().sub(camera, new Vector3d());
-        sphere(lines, matrix, center, camera, radius, color, segments);
-    }
-
-    private static void sphere(VertexConsumer lines, Matrix4f matrix, Vector3dc worldCenter,
-                               Vector3dc camera, double radius, int color, int segments) {
-        Vector3d center = worldCenter.sub(camera, new Vector3d());
         for (int axis = 0; axis < 3; axis++) {
-            Vector3d last = circlePoint(center, axis, radius, 0, segments);
-            for (int step = 1; step <= segments; step++) {
-                Vector3d next = circlePoint(center, axis, radius, step, segments);
+            Vector3d last = circlePoint(center, axis, volume.radius(), 0);
+            for (int step = 1; step <= CIRCLE_SEGMENTS; step++) {
+                Vector3d next = circlePoint(center, axis, volume.radius(), step);
                 line(lines, matrix, last, next, color);
                 last = next;
             }
         }
     }
 
-    private static Vector3d circlePoint(Vector3dc center, int axis, double radius, int step, int segments) {
-        double angle = 2 * Math.PI * step / segments;
+    private static Vector3d circlePoint(Vector3dc center, int axis, double radius, int step) {
+        double angle = 2 * Math.PI * step / CIRCLE_SEGMENTS;
         Vector3d point = new Vector3d(center);
         int first = (axis + 1) % 3;
         int second = (axis + 2) % 3;
