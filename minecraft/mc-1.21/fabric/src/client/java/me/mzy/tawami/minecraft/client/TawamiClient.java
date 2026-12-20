@@ -7,6 +7,7 @@ import me.mzy.tawami.minecraft.client.command.ClientVehicleCommands;
 import me.mzy.tawami.minecraft.client.hud.ClientVehicleHudRenderer;
 import me.mzy.tawami.assets.config.TawamiConfig;
 import me.mzy.tawami.minecraft.client.config.TawamiConfigManager;
+import me.mzy.tawami.minecraft.client.input.SeatAdjustController;
 import me.mzy.tawami.minecraft.client.input.VehicleInputHandler;
 import me.mzy.tawami.minecraft.client.debug.PhysicsTraceController;
 import me.mzy.tawami.minecraft.client.physics.ClientPhysicsLoop;
@@ -73,6 +74,7 @@ public class TawamiClient implements ClientModInitializer {
 		ClientVehicleCommands.register(vehicleCatalog);
 		menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.tawami.menu_open",
 				InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F7, "key.categories.misc"));
+		SeatAdjustController.registerKeyBinding();
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (menuKey != null && menuKey.wasPressed()) {
 				TawamiMenuScreen.requestOpen(vehicleCatalog);
@@ -88,8 +90,8 @@ public class TawamiClient implements ClientModInitializer {
 				boolean chinese = client.options.language != null
 						&& client.options.language.toLowerCase(java.util.Locale.ROOT).startsWith("zh");
 				client.player.sendMessage(Text.literal(chinese
-						? "[Tawami] 按 F7 或输入 /tawami menu 打开 Tawami 菜单"
-						: "[Tawami] Press F7 or run /tawami menu to open the Tawami menu"), false);
+						? "[Tawami] 按 F7 或输入 /tawami menu 打开 Tawami 菜单；上车后按 F9 调整座椅，/tawami seat 查看偏移"
+						: "[Tawami] Press F7 or run /tawami menu to open the Tawami menu; press F9 in a vehicle to adjust the seat, /tawami seat for offsets"), false);
 			}
 			TawamiMenuScreen.tickPendingOpen(client);
 		});

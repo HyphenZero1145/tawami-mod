@@ -153,12 +153,17 @@ public final class VehicleInputHandler {
         }
 
         if (!gameplayInput) controlledVehicle.driverInputs.reset();
-        float keyboardSteering = gameplayInput ? axisValue(window, steering) : 0.0f;
-        float steeringValue = gameplayInput ? clampAxis(keyboardSteering + gamepad.steering) : 0.0f;
-        float throttleValue = gameplayInput ? Math.max(axisValue(window, throttle), gamepad.throttle) : 0.0f;
-        float brakeValue = gameplayInput ? Math.max(axisValue(window, brake), gamepad.brake) : 0.0f;
-        float clutchValue = gameplayInput ? Math.max(axisValue(window, clutch), gamepad.clutch) : 0.0f;
-        boolean starterPressed = gameplayInput && (pressed(window, starter) || gamepad.starter);
+        // Seat adjustment mode borrows W/A/S/D and PageUp/PageDown for the camera
+        // eye, so driving inputs stay neutral until the mode is left.
+        boolean seatAdjusting = SeatAdjustController.isAdjusting(client);
+        boolean driveInput = gameplayInput && !seatAdjusting;
+        if (seatAdjusting) controlledVehicle.driverInputs.reset();
+        float keyboardSteering = driveInput ? axisValue(window, steering) : 0.0f;
+        float steeringValue = driveInput ? clampAxis(keyboardSteering + gamepad.steering) : 0.0f;
+        float throttleValue = driveInput ? Math.max(axisValue(window, throttle), gamepad.throttle) : 0.0f;
+        float brakeValue = driveInput ? Math.max(axisValue(window, brake), gamepad.brake) : 0.0f;
+        float clutchValue = driveInput ? Math.max(axisValue(window, clutch), gamepad.clutch) : 0.0f;
+        boolean starterPressed = driveInput && (pressed(window, starter) || gamepad.starter);
 
         if (resetPressed && !resetWasPressed) {
             resetControlledVehicleAtPlayer(client, controlledVehicle);

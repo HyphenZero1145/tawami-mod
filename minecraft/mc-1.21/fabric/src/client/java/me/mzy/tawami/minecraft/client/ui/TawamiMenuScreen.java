@@ -6,6 +6,7 @@ import me.mzy.tawami.assets.vehicle.VehicleCatalog;
 import me.mzy.tawami.minecraft.client.ClientVehicleManager;
 import me.mzy.tawami.minecraft.client.TawamiClient;
 import me.mzy.tawami.minecraft.client.config.TawamiConfigManager;
+import me.mzy.tawami.minecraft.client.input.SeatAdjustController;
 import me.mzy.tawami.minecraft.client.input.VehicleInputHandler;
 import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
 import me.mzy.tawami.minecraft.client.render.LatchDebugRenderer;
@@ -78,7 +79,7 @@ public final class TawamiMenuScreen extends Screen {
     private static final int ROW_STEP = 24;
     private static final int TEXT = 0xFFFFFF;
     private static final int MUTED = 0xA0A0A0;
-    private static final int OK = 0x66FF88;
+    private static final int OK = 0x66FF98;
     private static final int ERROR = 0xFF6666;
 
     private final VehicleCatalog catalog;
@@ -362,6 +363,37 @@ public final class TawamiMenuScreen extends Screen {
                     setStatus(t("Speedometer layout reset", "速度表位置/大小已重置"), false);
                     rebuild();
                 });
+        y += ROW_STEP;
+
+        SoftBodyVehicle seatVehicle = targetVehicle();
+        boolean seatAvailable = seatVehicle != null;
+        addButton(t("Seat Adjust Mode: ", "座椅调整：") + onOff(SeatAdjustController.isActive()),
+                left, y, contentWidth, ROW_HEIGHT, seatAvailable, () -> {
+                    if (client == null || VehicleInputHandler.findControlledVehicle(client) == null) {
+                        setStatus(t("Enter the vehicle first to adjust the seat",
+                                "请先上车再调整座椅"), true);
+                    } else {
+                        SeatAdjustController.toggle(client);
+                        setStatus(SeatAdjustController.isActive()
+                                        ? t("Seat adjust ON: close the menu, then W/S forward/back, A/D left/right, PgUp/PgDn up/down, Shift = fine, F9 = done",
+                                        "座椅调整已开启：关闭菜单后用 W/S 前后、A/D 左右、PageUp/PageDown 上下，Shift 精细，F9 完成")
+                                        : t("Seat adjust saved", "座椅调整已完成并保存"),
+                                false);
+                    }
+                    rebuild();
+                });
+        y += ROW_STEP;
+
+        addButton(t("Reset Seat Offset (this vehicle)", "重置本车型座椅位置"), left, y, contentWidth,
+                ROW_HEIGHT, seatAvailable, () -> {
+                    SoftBodyVehicle target = targetVehicle();
+                    if (target != null) {
+                        String series = SeatAdjustController.seriesOf(target);
+                        SeatAdjustController.resetOffset(target);
+                        setStatus(t("Seat offset reset for ", "已重置座椅位置：") + series, false);
+                    }
+                    rebuild();
+                });
     }
 
     private void buildLightsPage() {
@@ -524,7 +556,19 @@ public final class TawamiMenuScreen extends Screen {
             context.drawCenteredTextWithShadow(textRenderer,
                     Text.literal(t("Speedometer position/size is saved to config/tawami.json and applies live",
                             "速度表位置和大小会实时生效并保存到 config/tawami.json")),
-                    this.width / 2, statusY - 12, MUTED);
+                    this.width / 2, statusY - 22, MUTED);
+            SoftBodyVehicle seatVehicle = targetVehicle();
+            Text seatLine;
+            if (seatVehicle == null) {
+                seatLine = Text.literal(t("Seat offset: no vehicle target", "座椅偏移：当前没有车辆"));
+            } else {
+                TawamiConfig.SeatOffset offset = SeatAdjustController.offsetFor(seatVehicle);
+                seatLine = Text.literal(String.format(Locale.ROOT,
+                        t("Seat [%s]  forward %+.2f  left %+.2f  up %+.2f  (blocks)",
+                                "座椅 [%s]  前 %+.2f  左 %+.2f  上 %+.2f（格）"),
+                        SeatAdjustController.seriesOf(seatVehicle), offset.forward, offset.left, offset.up));
+            }
+            context.drawCenteredTextWithShadow(textRenderer, seatLine, this.width / 2, statusY - 11, MUTED);
         } else if (page == Page.VEHICLE) {
             context.drawCenteredTextWithShadow(textRenderer,
                     Text.literal(t("Collision softness: crash crumple only, suspension springs unchanged, higher = softer",

@@ -4,6 +4,7 @@ import me.mzy.tawami.minecraft.Tawami;
 import me.mzy.tawami.minecraft.client.ClientVehicleManager;
 import me.mzy.tawami.minecraft.client.debug.PhysicsTraceController;
 import me.mzy.tawami.minecraft.client.hud.ClientVehicleHudRenderer;
+import me.mzy.tawami.minecraft.client.input.SeatAdjustController;
 import me.mzy.tawami.minecraft.client.input.VehicleInputHandler;
 import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
 import me.mzy.tawami.simulation.physics.AsyncPhysicsScheduler;
@@ -52,6 +53,7 @@ public final class ClientPhysicsLoop {
         if (client.player == null || client.world == null || scheduler.failure() != null) return;
 
         input.tick(client);
+        SeatAdjustController.tick(client);
         // Host capture runs here; workers then own the numerical substeps.
         if (!world.vehicles.isEmpty()) scheduler.startStep(DELTA_TIME);
     }

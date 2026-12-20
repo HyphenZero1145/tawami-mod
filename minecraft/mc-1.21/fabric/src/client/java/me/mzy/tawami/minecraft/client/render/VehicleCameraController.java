@@ -1,5 +1,7 @@
 package me.mzy.tawami.minecraft.client.render;
 
+import me.mzy.tawami.assets.config.TawamiConfig;
+import me.mzy.tawami.minecraft.client.config.TawamiConfigManager;
 import me.mzy.tawami.simulation.physics.NodeContainer;
 import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
 import me.mzy.tawami.simulation.physics.VehicleCameraData;
@@ -28,17 +30,100 @@ public final class VehicleCameraController {
     public static Vec3d resolve(Camera camera, SoftBodyVehicle vehicle, boolean thirdPerson, float tickDelta) {
         float[] eye = new float[3];
         if (!thirdPerson && sampleSeatDriver(vehicle, tickDelta, eye)) {
-            return seatEyePosition(
+            Vec3d seatEye = seatEyePosition(
                     me.mzy.tawami.minecraft.client.ClientVehicleManager.entityFor(vehicle).getPos(), eye);
+            return applySeatOffset(vehicle, tickDelta, seatEye);
         }
         VehicleCameraData.InternalCamera internal = vehicle.cameras.preferredInternal();
         if (!thirdPerson && internal != null) {
             Vec3d internalPosition = sampleWorldNode(vehicle, internal.nodeIndex(), tickDelta);
             return internalPosition == null
                     ? null
-                    : internalPosition.add(0.0, DRIVER_EYE_LIFT, 0.0);
+                    : applySeatOffset(vehicle, tickDelta,
+                            internalPosition.add(0.0, DRIVER_EYE_LIFT, 0.0));
         }
         return resolveExterior(camera, vehicle, tickDelta);
+    }
+
+    /**
+     * Adds the saved per-series seat offset (forward/left/up) to a first-person
+     * eye position, expressed along the vehicle's deformed local axes.
+     */
+    static Vec3d applySeatOffset(SoftBodyVehicle vehicle, float tickDelta, Vec3d position) {
+        if (position == null || vehicle == null) return position;
+        TawamiConfig.SeatOffset offset = savedSeatOffset(vehicle);
+        if (offset == null) return position;
+        double[] delta = seatOffsetDelta(vehicle, tickDelta, offset.forward, offset.left, offset.up);
+        return position.add(delta[0], delta[1], delta[2]);
+    }
+
+    private static TawamiConfig.SeatOffset savedSeatOffset(SoftBodyVehicle vehicle) {
+        if (!TawamiConfigManager.isInitialized() || vehicle.flexbodies == null) return null;
+        TawamiConfig.SeatOffset offset =
+                TawamiConfigManager.get().seatOffset(vehicle.flexbodies.vehicleNamespace);
+        if (offset == null) return null;
+        if (!Double.isFinite(offset.forward) || !Double.isFinite(offset.left) || !Double.isFinite(offset.up)) {
+            return null;
+        }
+        if (offset.forward == 0.0 && offset.left == 0.0 && offset.up == 0.0) return null;
+        return offset;
+    }
+
+    /**
+     * Converts an offset in blocks (positive forward/left/up) into the same
+     * local frame as the sampled render nodes: {@code forward = ref - back},
+     * {@code left = left - ref}, {@code up = up - ref}, falling back to the
+     * undeformed world-aligned axes when the vehicle exposes no reference nodes.
+     */
+    static double[] seatOffsetDelta(SoftBodyVehicle vehicle, float tickDelta,
+                                    double forward, double left, double up) {
+        if (forward == 0.0 && left == 0.0 && up == 0.0) return new double[3];
+        double[] forwardAxis = new double[3];
+        double[] leftAxis = new double[3];
+        double[] upAxis = new double[3];
+        if (!sampleReferenceFrame(vehicle, tickDelta, forwardAxis, leftAxis, upAxis)) {
+            // Undeformed node space: +Z is forward, +X is left, +Y is up.
+            forwardAxis[2] = 1.0;
+            leftAxis[0] = 1.0;
+            upAxis[1] = 1.0;
+        }
+        return new double[]{
+                forwardAxis[0] * forward + leftAxis[0] * left + upAxis[0] * up,
+                forwardAxis[1] * forward + leftAxis[1] * left + upAxis[1] * up,
+                forwardAxis[2] * forward + leftAxis[2] * left + upAxis[2] * up
+        };
+    }
+
+    private static boolean sampleReferenceFrame(SoftBodyVehicle vehicle, float tickDelta,
+                                                double[] forwardAxis, double[] leftAxis, double[] upAxis) {
+        VehicleCameraData.RefNodes refs = vehicle.cameras.refNodes();
+        if (refs == null) return false;
+        float[] ref = new float[3], back = new float[3], left = new float[3], up = new float[3];
+        if (!sampleLocalNode(vehicle, refs.ref(), tickDelta, ref)
+                || !sampleLocalNode(vehicle, refs.back(), tickDelta, back)
+                || !sampleLocalNode(vehicle, refs.left(), tickDelta, left)) {
+            return false;
+        }
+        if (!normalized(ref[0] - back[0], ref[1] - back[1], ref[2] - back[2], forwardAxis)
+                || !normalized(left[0] - ref[0], left[1] - ref[1], left[2] - ref[2], leftAxis)) {
+            return false;
+        }
+        if (!sampleLocalNode(vehicle, refs.up(), tickDelta, up)
+                || !normalized(up[0] - ref[0], up[1] - ref[1], up[2] - ref[2], upAxis)) {
+            upAxis[0] = 0.0;
+            upAxis[1] = 1.0;
+            upAxis[2] = 0.0;
+        }
+        return true;
+    }
+
+    private static boolean normalized(double x, double y, double z, double[] out) {
+        double length = Math.sqrt(x * x + y * y + z * z);
+        if (!Double.isFinite(length) || length <= 1.0e-8) return false;
+        out[0] = x / length;
+        out[1] = y / length;
+        out[2] = z / length;
+        return true;
     }
 
     static Vec3d seatEyePosition(Vec3d entityPos, float[] eye) {

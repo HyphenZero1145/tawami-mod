@@ -1,4 +1,5 @@
 {
   "key.tawami.menu_open": "打开 Tawami 菜单",
-  "key.tawami.physics_trace_toggle": "开始/停止物理追踪"
+  "key.tawami.physics_trace_toggle": "开始/停止物理追踪",
+  "key.tawami.seat_adjust": "调整座椅（车内）"
 }

@@ -64,6 +64,40 @@ class VehicleCameraControllerTest {
                 VehicleCameraController.exteriorCameraLift(10.0), 1e-9);
     }
 
+    @Test
+    void seatOffsetMovesEyeAlongDeformedVehicleAxes() {
+        SoftBodyVehicle vehicle = new SoftBodyVehicle("sunburst2");
+        vehicle.addNode(node("ref", 0, 0, 0));
+        vehicle.addNode(node("left", 1, 0, 0));
+        vehicle.addNode(node("back", 0, 0, -1));
+        vehicle.addNode(node("up", 0, 1, 0));
+        vehicle.cameras.setRefNodes(new VehicleCameraData.RefNodes(0, 2, 1, 3));
+
+        double[] delta = VehicleCameraController.seatOffsetDelta(vehicle, 0.0f, 0.5, 0.25, 0.1);
+        assertArrayEquals(new double[]{0.25, 0.1, 0.5}, delta, 1e-6);
+
+        // Rotated 180 degrees (facing -Z): forward and left flip, up stays.
+        vehicle.nodes.posX[2] = 0.0f;
+        vehicle.nodes.posZ[2] = 1.0f;
+        delta = VehicleCameraController.seatOffsetDelta(vehicle, 0.0f, 0.5, 0.0, 0.0);
+        assertArrayEquals(new double[]{0.0, 0.0, -0.5}, delta, 1e-6);
+
+        // Left axis pointing to -X after the same turn.
+        vehicle.nodes.posX[1] = -1.0f;
+        vehicle.nodes.posZ[1] = 0.0f;
+        vehicle.nodes.posX[2] = 0.0f;
+        vehicle.nodes.posZ[2] = 1.0f;
+        delta = VehicleCameraController.seatOffsetDelta(vehicle, 0.0f, 0.0, 0.5, 0.0);
+        assertArrayEquals(new double[]{-0.5, 0.0, 0.0}, delta, 1e-6);
+    }
+
+    @Test
+    void seatOffsetFallsBackToWorldAxesWithoutReferenceNodes() {
+        SoftBodyVehicle vehicle = new SoftBodyVehicle("covet");
+        double[] delta = VehicleCameraController.seatOffsetDelta(vehicle, 0.0f, 0.4, 0.2, 0.1);
+        assertArrayEquals(new double[]{0.2, 0.1, 0.4}, delta, 1e-6);
+    }
+
     private static PhysicsSpecs.NodeSpec node(String name, float x, float y, float z) {
         return new PhysicsSpecs.NodeSpec(
                 name, x, y, z, 1.0f, 0.5f, -1.0f,

@@ -1,4 +1,5 @@
 {
   "key.tawami.menu_open": "Open Tawami Menu",
-  "key.tawami.physics_trace_toggle": "Start/stop physics trace"
+  "key.tawami.physics_trace_toggle": "Start/stop physics trace",
+  "key.tawami.seat_adjust": "Adjust Seat (in vehicle)"
 }

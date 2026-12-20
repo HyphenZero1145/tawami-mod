@@ -100,9 +100,31 @@ file has these sections:
     "speedometerX": 0.86,
     "speedometerY": 0.82,
     "speedometerScale": 1.4
+  },
+  "seatOffsets": {
+    "sunburst2": {
+      "forward": 0.05,
+      "left": 0.0,
+      "up": -0.1
+    }
   }
 }
 ```
+
+### `seatOffsets` — per-series driver seat position
+
+First-person driver eye offsets keyed by vehicle series (the root part name,
+lowercase, e.g. `sunburst2`), each with `forward`, `left` and `up` in blocks
+(positive forward = toward the front of the car, positive left = toward the
+driver's left, positive up = higher eye; each clamped to ±2.0). While seated in
+a Tawami vehicle press `F9` (or run `/tawami seat on`) to enter seat adjust
+mode: `W/S` moves forward/back, `A/D` left/right, `PageUp/PageDown` up/down,
+hold `Shift` for fine steps, and press `F9` again (or `/tawami seat off`) to
+finish; the result is saved immediately. Driving inputs are ignored while the
+mode is active. The menu's HUD page (`F7`) can toggle the mode, shows the
+current offset and can reset the seat for the current vehicle.
+`/tawami seat` prints the current offset and `/tawami seat reset` clears it.
+The `F9` seat toggle is exposed in Minecraft's Controls menu and can be rebound.
 
 ### `hud` — speedometer layout
 

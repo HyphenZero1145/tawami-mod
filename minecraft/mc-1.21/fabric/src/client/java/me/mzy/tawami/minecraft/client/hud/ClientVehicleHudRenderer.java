@@ -3,6 +3,7 @@ package me.mzy.tawami.minecraft.client.hud;
 import me.mzy.tawami.assets.config.TawamiConfig;
 import me.mzy.tawami.minecraft.client.ClientVehicleManager;
 import me.mzy.tawami.minecraft.client.config.TawamiConfigManager;
+import me.mzy.tawami.minecraft.client.input.SeatAdjustController;
 import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
 import me.mzy.tawami.simulation.physics.lights.VehicleLighting;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
@@ -139,6 +140,22 @@ public final class ClientVehicleHudRenderer {
             }
             drawContext.drawTextWithShadow(client.textRenderer,
                     Text.literal("Lights: " + snapshot.lightsText()), 10, snapshot.electric() ? 62 : 60, 0xFFFFFF);
+
+            if (SeatAdjustController.isAdjusting(client)) {
+                boolean chinese = client.options.language != null
+                        && client.options.language.toLowerCase(Locale.ROOT).startsWith("zh");
+                int hintY = snapshot.electric() ? 76 : 74;
+                SoftBodyVehicle ridden = ClientVehicleManager.getVehicle(snapshot.vehicleId());
+                TawamiConfig.SeatOffset offset = SeatAdjustController.offsetFor(ridden);
+                drawContext.drawTextWithShadow(client.textRenderer, Text.literal(chinese
+                                ? "座椅调整中  W/S 前后  A/D 左右  PgUp/PgDn 上下  Shift 精细  F9 完成"
+                                : "Seat adjust  W/S fwd/back  A/D left/right  PgUp/PgDn up/down  Shift fine  F9 done"),
+                        10, hintY, 0xFFFFE066);
+                drawContext.drawTextWithShadow(client.textRenderer, Text.literal(String.format(Locale.ROOT,
+                                "%s  F %+.3f  L %+.3f  U %+.3f",
+                                SeatAdjustController.seriesOf(ridden), offset.forward, offset.left, offset.up)),
+                        10, hintY + 10, 0xFFFFE066);
+            }
         });
     }
 

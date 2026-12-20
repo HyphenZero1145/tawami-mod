@@ -225,4 +225,38 @@ class TawamiConfigTest {
         assertEquals(0.85, config.vehicleCache.heapHighWatermark);
         assertEquals(0L, config.sleepingVehicleCacheBytes());
     }
+
+    @Test
+    void seatOffsetsAreNormalizedClampedAndSavedPerSeries() throws Exception {
+        Files.writeString(tempDir.resolve(TawamiConfig.FILE_NAME), """
+                {
+                  "seatOffsets": {
+                    "Sunburst2": {"forward": 5.0, "left": -0.25, "up": 0.1},
+                    "  COVET ": {"forward": 0.1, "left": 0.0, "up": 0.0},
+                    "blank": null
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+
+        TawamiConfig config = TawamiConfig.load(tempDir);
+        TawamiConfig.SeatOffset sunburst = config.seatOffset("sunburst2");
+        assertEquals(TawamiConfig.MAX_SEAT_OFFSET, sunburst.forward);
+        assertEquals(-0.25, sunburst.left);
+        assertEquals(0.1, sunburst.up);
+        assertEquals(0.1, config.seatOffset("covet").forward);
+        assertEquals(null, config.seatOffset("blank"));
+        assertEquals(2, config.seatOffsets.size());
+
+        TawamiConfig.SeatOffset created = config.seatOffsetOrCreate("ETK800");
+        created.forward = 0.5;
+        created.up = -0.2;
+        assertTrue(TawamiConfig.save(tempDir, config));
+
+        TawamiConfig reloaded = TawamiConfig.load(tempDir);
+        assertEquals(0.5, reloaded.seatOffset("etk800").forward);
+        assertEquals(-0.2, reloaded.seatOffset("etk800").up);
+        assertTrue(reloaded.clearSeatOffset("etk800"));
+        assertFalse(reloaded.clearSeatOffset("etk800"));
+        assertEquals(null, reloaded.seatOffset("etk800"));
+    }
 }

@@ -15,7 +15,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /** User configuration loaded from {@code <gameDir>/config/tawami.json}. */
 public final class TawamiConfig {
@@ -24,6 +27,8 @@ public final class TawamiConfig {
     private static final String LEGACY_FILE_NAME = "beamcraft.json";
     public static final String DEFAULT_ROOT = "mods/tawami/vehicles";
     private static final String LEGACY_DEFAULT_ROOT = "mods/beamcraft/vehicles";
+    /** Largest absolute forward/left/up seat offset accepted, in blocks. */
+    public static final double MAX_SEAT_OFFSET = 2.0;
 
     /** Asset roots in load order; the first entry is the historical default. */
     public List<String> assetRoots = new ArrayList<>(List.of(DEFAULT_ROOT));
@@ -35,6 +40,55 @@ public final class TawamiConfig {
     public VehicleCache vehicleCache = new VehicleCache();
     public Collision collision = new Collision();
     public Hud hud = new Hud();
+    /** Per-vehicle-series driver seat camera offsets, keyed by lowercase vehicle name. */
+    public Map<String, SeatOffset> seatOffsets = new LinkedHashMap<>();
+
+    public static final class SeatOffset {
+        /** Positive moves the eye toward the front of the vehicle (blocks). */
+        public double forward;
+        /** Positive moves the eye toward the vehicle's left side (blocks). */
+        public double left;
+        /** Positive moves the eye up (blocks). */
+        public double up;
+
+        public SeatOffset() {
+        }
+
+        public SeatOffset(double forward, double left, double up) {
+            this.forward = forward;
+            this.left = left;
+            this.up = up;
+        }
+    }
+
+    /** Canonical map key for a vehicle series (root part name). */
+    public static String seatSeriesKey(String series) {
+        return series == null ? "" : series.trim().toLowerCase(Locale.ROOT);
+    }
+
+    public SeatOffset seatOffset(String series) {
+        if (seatOffsets == null) return null;
+        String key = seatSeriesKey(series);
+        if (key.isEmpty()) return null;
+        return seatOffsets.get(key);
+    }
+
+    /** Returns the stored offset for a series, creating a zero one on first use. */
+    public SeatOffset seatOffsetOrCreate(String series) {
+        if (seatOffsets == null) {
+            seatOffsets = new LinkedHashMap<>();
+        }
+        String key = seatSeriesKey(series);
+        if (key.isEmpty()) return null;
+        return seatOffsets.computeIfAbsent(key, ignored -> new SeatOffset());
+    }
+
+    /** Removes a saved offset; returns true when an entry existed. */
+    public boolean clearSeatOffset(String series) {
+        if (seatOffsets == null) return false;
+        String key = seatSeriesKey(series);
+        return !key.isEmpty() && seatOffsets.remove(key) != null;
+    }
 
     public static final class Conflict {
         public boolean notify = false;
@@ -309,6 +363,21 @@ public final class TawamiConfig {
         if (hud == null) {
             hud = new Hud();
         }
+        Map<String, SeatOffset> normalizedSeats = new LinkedHashMap<>();
+        if (seatOffsets != null) {
+            for (Map.Entry<String, SeatOffset> entry : seatOffsets.entrySet()) {
+                String key = seatSeriesKey(entry.getKey());
+                if (key.isEmpty() || entry.getValue() == null) {
+                    continue;
+                }
+                SeatOffset offset = entry.getValue();
+                offset.forward = clampSeatOffset(offset.forward);
+                offset.left = clampSeatOffset(offset.left);
+                offset.up = clampSeatOffset(offset.up);
+                normalizedSeats.put(key, offset);
+            }
+        }
+        seatOffsets = normalizedSeats;
         if (!Double.isFinite(hud.speedometerX)) {
             hud.speedometerX = 0.86;
         } else {
@@ -346,6 +415,11 @@ public final class TawamiConfig {
             vehicleCache.heapHighWatermark = new VehicleCache().heapHighWatermark;
         }
         return this;
+    }
+
+    private static double clampSeatOffset(double value) {
+        if (!Double.isFinite(value)) return 0.0;
+        return Math.max(-MAX_SEAT_OFFSET, Math.min(MAX_SEAT_OFFSET, value));
     }
 
     public long sleepingVehicleCacheBytes() {

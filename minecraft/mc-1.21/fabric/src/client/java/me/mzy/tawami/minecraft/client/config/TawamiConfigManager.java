@@ -30,6 +30,11 @@ public final class TawamiConfigManager {
         return config;
     }
 
+    /** True after {@link #initialize} has loaded the shared config instance. */
+    public static boolean isInitialized() {
+        return current != null;
+    }
+
     public static List<File> assetRoots() {
         get();
         return assetRoots;
