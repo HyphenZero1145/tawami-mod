@@ -210,8 +210,8 @@ public final class TawamiConfig {
         public String throttleAxis = "right_trigger";
         public String brakeAxis = "left_trigger";
         public String clutchButton = "ls";
-        /** Empty string leaves the handbrake unbound on gamepads. */
-        public String handbrake = "";
+        /** Handbrake button, e.g. "b" (Circle on PlayStation); empty string leaves it unbound. */
+        public String handbrake = "b";
         public String starter = "a";
         public String shiftUp = "rb";
         public String shiftDown = "lb";
@@ -220,11 +220,12 @@ public final class TawamiConfig {
         public String rangeBoxToggle = "rs";
         public String resetVehicle = "back";
         public String exitVehicle = "start";
-        public String headlightToggle = "b";
+        public String headlightToggle = "dpad_left";
         public String leftIndicator = "x";
         public String rightIndicator = "y";
         public String hazardToggle = "dpad_right";
-        public String fogToggle = "dpad_left";
+        /** Empty string leaves fog lights unbound on gamepads (still toggleable from the F7 menu). */
+        public String fogToggle = "";
     }
 
     public static class KeyBinding {

@@ -247,8 +247,11 @@ trigger/stick axis names, and every action button can be changed in this section
 names are case-insensitive and accept both Xbox and PlayStation labels
 (`a`/`cross`, `b`/`circle`, `x`/`square`, `y`/`triangle`, `lb`/`l1`, `rb`/`r1`,
 `lt`/`l2`, `rt`/`r2`, `back`/`share`/`select`, `start`/`options`, `ls`/`l3`,
-`rs`/`r3`). `handbrake` is unbound (`""`) on gamepads by default; set it to a
-button name such as `y` or `rb` to drive the parking brake from a controller.
+`rs`/`r3`). Gamepad defaults: `a` starter, `b` handbrake, `x`/`y` left/right
+indicator, `lb`/`rb` shift down/up, `ls` clutch, `rs` range box, `back` reset,
+`start` exit, `dpad_up`/`dpad_down` shift mode/auto clutch, `dpad_right`
+hazard, `dpad_left` headlights; fog lights are unbound (`""`) by default and
+can still be toggled from the menu's Lights page.
 
 ---
 

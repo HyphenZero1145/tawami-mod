@@ -119,7 +119,7 @@ class TawamiConfigTest {
         TawamiConfig.Input defaults = TawamiConfig.Input.defaults();
         assertEquals(List.of("key.keyboard.left.shift"), defaults.exitVehicle.keys);
         assertEquals(List.of("key.keyboard.space"), defaults.handbrake.keys);
-        assertEquals("", new TawamiConfig.Gamepad().handbrake);
+        assertEquals("b", new TawamiConfig.Gamepad().handbrake);
         assertEquals("key.keyboard.left", defaults.steering.keys.getFirst().key);
         assertEquals(0.15, defaults.throttle.riseTime);
         assertTrue(Files.exists(tempDir.resolve(TawamiConfig.FILE_NAME)));
