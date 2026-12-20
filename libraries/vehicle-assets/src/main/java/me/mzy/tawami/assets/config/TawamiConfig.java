@@ -34,6 +34,7 @@ public final class TawamiConfig {
     public Diagnostics diagnostics = new Diagnostics();
     public VehicleCache vehicleCache = new VehicleCache();
     public Collision collision = new Collision();
+    public Hud hud = new Hud();
 
     public static final class Conflict {
         public boolean notify = false;
@@ -55,6 +56,17 @@ public final class TawamiConfig {
         public int sleepingMemoryMiB = 512;
         /** Emergency eviction starts when the JVM heap reaches this fraction. */
         public double heapHighWatermark = 0.85;
+    }
+
+    public static final class Hud {
+        /** Show the circular tachometer/speedometer while riding a Tawami vehicle. */
+        public boolean speedometer = true;
+        /** Normalized horizontal center position of the speedometer (0 = left, 1 = right). */
+        public double speedometerX = 0.86;
+        /** Normalized vertical center position of the speedometer (0 = top, 1 = bottom). */
+        public double speedometerY = 0.82;
+        /** Speedometer size multiplier; 1.0 is the original small dial. */
+        public double speedometerScale = 1.4;
     }
 
     public static final class Collision {
@@ -293,6 +305,24 @@ public final class TawamiConfig {
         }
         if (collision == null) {
             collision = new Collision();
+        }
+        if (hud == null) {
+            hud = new Hud();
+        }
+        if (!Double.isFinite(hud.speedometerX)) {
+            hud.speedometerX = 0.86;
+        } else {
+            hud.speedometerX = Math.max(0.0, Math.min(1.0, hud.speedometerX));
+        }
+        if (!Double.isFinite(hud.speedometerY)) {
+            hud.speedometerY = 0.82;
+        } else {
+            hud.speedometerY = Math.max(0.0, Math.min(1.0, hud.speedometerY));
+        }
+        if (!Double.isFinite(hud.speedometerScale)
+                || hud.speedometerScale < 0.6
+                || hud.speedometerScale > 2.5) {
+            hud.speedometerScale = 1.4;
         }
         if (!Double.isFinite(collision.softness)
                 || collision.softness < 0.5

@@ -60,6 +60,7 @@ public final class TawamiMenuScreen extends Screen {
     private enum Page {
         SPAWN("Spawn", "生成"),
         VEHICLE("Vehicle", "车辆"),
+        HUD("HUD", "界面"),
         LIGHTS("Lights", "灯光"),
         DEBUG("Debug", "调试"),
         SETTINGS("Settings", "设置");
@@ -120,6 +121,7 @@ public final class TawamiMenuScreen extends Screen {
         switch (page) {
             case SPAWN -> buildSpawnPage();
             case VEHICLE -> buildVehiclePage();
+            case HUD -> buildHudPage();
             case LIGHTS -> buildLightsPage();
             case DEBUG -> buildDebugPage();
             case SETTINGS -> buildSettingsPage();
@@ -317,6 +319,51 @@ public final class TawamiMenuScreen extends Screen {
                 });
     }
 
+    private void buildHudPage() {
+        TawamiConfig.Hud hud = TawamiConfigManager.get().hud;
+        int y = contentTop;
+        addButton(t("Speedometer: ", "速度表：") + onOff(hud.speedometer), left, y, contentWidth, ROW_HEIGHT, true, () -> {
+            TawamiConfig.Hud current = TawamiConfigManager.get().hud;
+            current.speedometer = !current.speedometer;
+            TawamiConfigManager.save();
+            rebuild();
+        });
+        y += ROW_STEP;
+
+        float xPercent = (float) (Math.max(0.0, Math.min(1.0, hud.speedometerX)) * 100.0);
+        addDrawableChild(new ValueSlider(left, y, contentWidth, ROW_HEIGHT, 0.0f, 100.0f,
+                xPercent, t("Speedometer X", "速度表 X 位置"), "%.0f%%", value -> {
+            TawamiConfigManager.get().hud.speedometerX = value / 100.0;
+        }));
+        y += ROW_STEP;
+
+        float yPercent = (float) (Math.max(0.0, Math.min(1.0, hud.speedometerY)) * 100.0);
+        addDrawableChild(new ValueSlider(left, y, contentWidth, ROW_HEIGHT, 0.0f, 100.0f,
+                yPercent, t("Speedometer Y", "速度表 Y 位置"), "%.0f%%", value -> {
+            TawamiConfigManager.get().hud.speedometerY = value / 100.0;
+        }));
+        y += ROW_STEP;
+
+        float sizePercent = (float) (Math.max(0.6, Math.min(2.5, hud.speedometerScale)) * 100.0);
+        addDrawableChild(new ValueSlider(left, y, contentWidth, ROW_HEIGHT, 60.0f, 250.0f,
+                sizePercent, t("Speedometer Size", "速度表大小"), "%.0f%%", value -> {
+            TawamiConfigManager.get().hud.speedometerScale = value / 100.0;
+        }));
+        y += ROW_STEP;
+
+        addButton(t("Reset Speedometer Layout", "重置速度表位置/大小"), left, y, contentWidth,
+                ROW_HEIGHT, true, () -> {
+                    TawamiConfig.Hud current = TawamiConfigManager.get().hud;
+                    current.speedometer = true;
+                    current.speedometerX = 0.86;
+                    current.speedometerY = 0.82;
+                    current.speedometerScale = 1.4;
+                    TawamiConfigManager.save();
+                    setStatus(t("Speedometer layout reset", "速度表位置/大小已重置"), false);
+                    rebuild();
+                });
+    }
+
     private void buildLightsPage() {
         SoftBodyVehicle vehicle = targetVehicle();
         boolean hasVehicle = vehicle != null;
@@ -473,7 +520,12 @@ public final class TawamiMenuScreen extends Screen {
                     this.width / 2, top + 32, MUTED);
         }
 
-        if (page == Page.VEHICLE) {
+        if (page == Page.HUD) {
+            context.drawCenteredTextWithShadow(textRenderer,
+                    Text.literal(t("Speedometer position/size is saved to config/tawami.json and applies live",
+                            "速度表位置和大小会实时生效并保存到 config/tawami.json")),
+                    this.width / 2, statusY - 12, MUTED);
+        } else if (page == Page.VEHICLE) {
             context.drawCenteredTextWithShadow(textRenderer,
                     Text.literal(t("Collision softness: crash crumple only, suspension springs unchanged, higher = softer",
                             "碰撞软硬：仅影响碰撞溃缩，不改变悬挂弹簧，越高越易变形")),

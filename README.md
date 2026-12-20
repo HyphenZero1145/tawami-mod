@@ -94,9 +94,22 @@ file has these sections:
     "softness": 1.0,
     "relaxation": 1.0,
     "plasticRelaxation": 1.0
+  },
+  "hud": {
+    "speedometer": true,
+    "speedometerX": 0.86,
+    "speedometerY": 0.82,
+    "speedometerScale": 1.4
   }
 }
 ```
+
+### `hud` — speedometer layout
+
+`speedometer` toggles the circular tachometer/speedometer. `speedometerX` and
+`speedometerY` are normalized screen positions (0–1) and `speedometerScale` is
+the size multiplier (0.6–2.5, default 1.4). All of them can be changed live on
+the HUD page of the in-game menu and are saved back to `config/tawami.json`.
 
 ### `collision` — crash softness
 

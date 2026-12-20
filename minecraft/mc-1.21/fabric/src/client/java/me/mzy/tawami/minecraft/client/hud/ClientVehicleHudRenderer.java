@@ -1,6 +1,8 @@
 package me.mzy.tawami.minecraft.client.hud;
 
+import me.mzy.tawami.assets.config.TawamiConfig;
 import me.mzy.tawami.minecraft.client.ClientVehicleManager;
+import me.mzy.tawami.minecraft.client.config.TawamiConfigManager;
 import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
 import me.mzy.tawami.simulation.physics.lights.VehicleLighting;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
@@ -140,14 +142,42 @@ public final class ClientVehicleHudRenderer {
         });
     }
 
-    /** Reference-style circular tachometer/speedometer in the lower-right HUD corner. */
+    /** Reference-style circular tachometer/speedometer with configurable position and size. */
     private static void drawSpeedometer(DrawContext context, MinecraftClient client, HudState snapshot) {
-        int radius = 56;
-        int cx = context.getScaledWindowWidth() - radius - 18;
-        int cy = context.getScaledWindowHeight() - radius - 18;
-        if (cx - radius < 0 || cy - radius < 0) return;
+        TawamiConfig.Hud hud = TawamiConfigManager.get().hud;
+        if (hud == null || !hud.speedometer) return;
+        int screenW = context.getScaledWindowWidth();
+        int screenH = context.getScaledWindowHeight();
+        float scale = (float) Math.max(0.6, Math.min(2.5, hud.speedometerScale));
+        int radius = Math.round(56.0f * scale);
+        int margin = 4;
+        int minX = radius + margin, maxX = screenW - radius - margin;
+        int minY = radius + margin, maxY = screenH - radius - margin;
+        int cx;
+        if (maxX < minX) {
+            cx = screenW / 2;
+        } else {
+            cx = (int) Math.round(screenW * hud.speedometerX);
+            cx = Math.max(minX, Math.min(maxX, cx));
+        }
+        int cy;
+        if (maxY < minY) {
+            cy = screenH / 2;
+        } else {
+            cy = (int) Math.round(screenH * hud.speedometerY);
+            cy = Math.max(minY, Math.min(maxY, cy));
+        }
 
-        // Panel disc and rim.
+        var matrices = context.getMatrices();
+        matrices.push();
+        matrices.translate(cx, cy, 0.0f);
+        matrices.scale(scale, scale, 1.0f);
+        drawGauge(context, client, snapshot, 0, 0);
+        matrices.pop();
+    }
+
+    private static void drawGauge(DrawContext context, MinecraftClient client, HudState snapshot, int cx, int cy) {
+        final int radius = 56;
         fillCircle(context, cx, cy, radius, 0xB80A0C10);
         fillCircle(context, cx, cy, radius - 2, 0xB812151B);
 
@@ -175,24 +205,20 @@ public final class ClientVehicleHudRenderer {
             }
         }
 
-        // Needle.
         float rpmNorm = Math.max(0.0f, Math.min(1.0f, snapshot.engineRpm() / (maxTicks * 1000.0f)));
         double needleAngle = Math.toRadians(135.0 + rpmNorm * 270.0);
         double nc = Math.cos(needleAngle), ns = Math.sin(needleAngle);
         drawLine(context, cx + nc * 2.0, cy + ns * 2.0, cx + nc * 40.0, cy + ns * 40.0, 0xFFFFFFFF, 2);
 
-        // Center gear bubble.
         fillCircle(context, cx, cy - 1, 15, 0xFFD8DEE8);
         fillCircle(context, cx, cy - 1, 13, 0xFF0C0F15);
         String gear = snapshot.gear() == null || snapshot.gear().isBlank() ? "N" : snapshot.gear();
         int gearColor = "R".equalsIgnoreCase(gear) ? 0xFFFF6B6B : 0xFFFFFFFF;
         drawScaledCenteredText(context, client, gear, cx, cy - 6, 1.15f, gearColor);
 
-        // Indicator labels in the upper inner arc (decorative, matching the reference look).
         context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("LC  TCR  ABS"),
                 cx, cy - 29, 0x887E8899);
 
-        // Speed readout.
         context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("KM/H"),
                 cx, cy + 15, 0xFF9AA6B8);
         int speed = Math.max(0, Math.round(snapshot.speedKmh()));
