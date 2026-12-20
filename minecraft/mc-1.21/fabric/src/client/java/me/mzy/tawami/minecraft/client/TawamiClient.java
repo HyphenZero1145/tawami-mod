@@ -10,6 +10,7 @@ import me.mzy.tawami.minecraft.client.config.TawamiConfigManager;
 import me.mzy.tawami.minecraft.client.input.VehicleInputHandler;
 import me.mzy.tawami.minecraft.client.debug.PhysicsTraceController;
 import me.mzy.tawami.minecraft.client.physics.ClientPhysicsLoop;
+import me.mzy.tawami.minecraft.client.network.RemotePhysicsClient;
 import me.mzy.tawami.minecraft.client.render.BeamDebugRenderer;
 import me.mzy.tawami.minecraft.client.render.LatchDebugRenderer;
 import me.mzy.tawami.minecraft.client.render.PhysicsVehicleRenderer;
@@ -43,10 +44,11 @@ public class TawamiClient implements ClientModInitializer {
 		// 加载配置文件，确定资产根列表并确保目录存在
 		TawamiConfig config = TawamiConfigManager.initialize(
 				FabricLoader.getInstance().getConfigDir(), GAME_DIR);
+		Tawami.LOGGER.info("Tawami client build: coordinate-sync-v6 (protocol 2, 5Hz quantized node sync, Xbox + PS4 gamepad support)");
 		PhysicsTraceController traceController = new PhysicsTraceController(
 				PHYSICS_WORLD, config.diagnostics,
 				FabricLoader.getInstance().getGameDir().resolve("tawami-traces"));
-		VehicleInputHandler inputHandler = new VehicleInputHandler(config.input);
+		VehicleInputHandler inputHandler = new VehicleInputHandler(config.input, config.gamepad);
 		AssetScanner.INSTANCE.configure(config.policy());
         me.mzy.tawami.assets.vehicle.ConflictReporter.INSTANCE.setChatSink(message -> {
             MinecraftClient client = MinecraftClient.getInstance();
@@ -74,6 +76,7 @@ public class TawamiClient implements ClientModInitializer {
 				PHYSICS_WORLD, PHYSICS_SCHEDULER, inputHandler, traceController);
 		ClientTickEvents.START_CLIENT_TICK.register(physicsLoop::tick);
 		ClientVehicleHudRenderer.register();
+		RemotePhysicsClient.registerClient();
 		BeamDebugRenderer.register();
 		LatchDebugRenderer.register();
 	}
