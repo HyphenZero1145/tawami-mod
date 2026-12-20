@@ -30,6 +30,7 @@ public final class GamepadInput {
     public float throttle;
     public float brake;
     public float clutch;
+    public boolean handbrake;
     public boolean starter;
     public boolean shiftUp;
     public boolean shiftDown;
@@ -51,6 +52,7 @@ public final class GamepadInput {
         throttle = 0.0f;
         brake = 0.0f;
         clutch = 0.0f;
+        handbrake = false;
         starter = false;
         shiftUp = false;
         shiftDown = false;
@@ -93,6 +95,7 @@ public final class GamepadInput {
             throttle = applyDeadzone(standardAxis(state, config.throttleAxis, true), (float) triggerDeadzone);
             brake = applyDeadzone(standardAxis(state, config.brakeAxis, true), (float) triggerDeadzone);
             clutch = standardButton(state, config.clutchButton) ? 1.0f : 0.0f;
+            handbrake = standardButton(state, config.handbrake);
             starter = standardButton(state, config.starter);
             shiftUp = standardButton(state, config.shiftUp);
             shiftDown = standardButton(state, config.shiftDown);
@@ -169,6 +172,7 @@ public final class GamepadInput {
         throttle = applyDeadzone(Math.max(0.0f, throttleRaw), (float) triggerDeadzone);
         brake = applyDeadzone(Math.max(0.0f, brakeRaw), (float) triggerDeadzone);
         clutch = rawButton(buttons, canonicalButtonName(config.clutchButton)) ? 1.0f : 0.0f;
+        handbrake = rawButton(buttons, canonicalButtonName(config.handbrake));
         starter = rawButton(buttons, canonicalButtonName(config.starter));
         shiftUp = rawButton(buttons, canonicalButtonName(config.shiftUp));
         shiftDown = rawButton(buttons, canonicalButtonName(config.shiftDown));

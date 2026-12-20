@@ -212,6 +212,7 @@ with a warning in the log rather than breaking the section.
 | `steering` | axis | ← / → |
 | `throttle` | axis | ↑ |
 | `brake` | axis | ↓ |
+| `handbrake` | key | Space (hold) |
 | `clutch` | axis | C |
 
 The four continuous actions are **axes**: each key carries a signed `value` in
@@ -246,7 +247,8 @@ trigger/stick axis names, and every action button can be changed in this section
 names are case-insensitive and accept both Xbox and PlayStation labels
 (`a`/`cross`, `b`/`circle`, `x`/`square`, `y`/`triangle`, `lb`/`l1`, `rb`/`r1`,
 `lt`/`l2`, `rt`/`r2`, `back`/`share`/`select`, `start`/`options`, `ls`/`l3`,
-`rs`/`r3`).
+`rs`/`r3`). `handbrake` is unbound (`""`) on gamepads by default; set it to a
+button name such as `y` or `rb` to drive the parking brake from a controller.
 
 ---
 
@@ -275,6 +277,7 @@ the following defaults:
 | Steer | ← / → |
 | Throttle | ↑ |
 | Brake | ↓ |
+| Handbrake (parking brake, hold) | Space |
 | Clutch | C |
 | Starter (ignition) | V |
 | Shift up / down | X / Z |

@@ -146,6 +146,8 @@ public final class TawamiConfig {
         public AxisBinding steering;
         public AxisBinding throttle;
         public AxisBinding brake;
+        /** Hold-to-apply handbrake (parking brake); independent from the service brake axis. */
+        public KeyBinding handbrake;
         public AxisBinding clutch;
         public KeyBinding starter;
         public KeyBinding shiftUp;
@@ -176,6 +178,7 @@ public final class TawamiConfig {
                     new AxisKey("key.keyboard.up", 1.0));
             defaults.brake = new AxisBinding(0.05, 0.15,
                     new AxisKey("key.keyboard.down", 1.0));
+            defaults.handbrake = new KeyBinding("key.keyboard.space");
             defaults.clutch = new AxisBinding(0.10, 0.10,
                     new AxisKey("key.keyboard.c", 1.0));
             defaults.starter = new KeyBinding("key.keyboard.v");
@@ -207,6 +210,8 @@ public final class TawamiConfig {
         public String throttleAxis = "right_trigger";
         public String brakeAxis = "left_trigger";
         public String clutchButton = "ls";
+        /** Empty string leaves the handbrake unbound on gamepads. */
+        public String handbrake = "";
         public String starter = "a";
         public String shiftUp = "rb";
         public String shiftDown = "lb";

@@ -37,6 +37,7 @@ public final class VehicleInputHandler {
     private final List<AxisKey> steering;
     private final List<AxisKey> throttle;
     private final List<AxisKey> brake;
+    private final List<InputUtil.Key> handbrake;
     private final List<AxisKey> clutch;
     private final List<InputUtil.Key> starter;
     private final List<InputUtil.Key> shiftUp;
@@ -83,6 +84,7 @@ public final class VehicleInputHandler {
         steering = resolve(configured.steering, defaults.steering, "steering");
         throttle = resolve(configured.throttle, defaults.throttle, "throttle");
         brake = resolve(configured.brake, defaults.brake, "brake");
+        handbrake = resolve(configured.handbrake, defaults.handbrake, "handbrake");
         clutch = resolve(configured.clutch, defaults.clutch, "clutch");
         starter = resolve(configured.starter, defaults.starter, "starter");
         shiftUp = resolve(configured.shiftUp, defaults.shiftUp, "shiftUp");
@@ -162,6 +164,7 @@ public final class VehicleInputHandler {
         float steeringValue = driveInput ? clampAxis(keyboardSteering + gamepad.steering) : 0.0f;
         float throttleValue = driveInput ? Math.max(axisValue(window, throttle), gamepad.throttle) : 0.0f;
         float brakeValue = driveInput ? Math.max(axisValue(window, brake), gamepad.brake) : 0.0f;
+        float handbrakeValue = driveInput && (pressed(window, handbrake) || gamepad.handbrake) ? 1.0f : 0.0f;
         float clutchValue = driveInput ? Math.max(axisValue(window, clutch), gamepad.clutch) : 0.0f;
         boolean starterPressed = driveInput && (pressed(window, starter) || gamepad.starter);
 
@@ -206,6 +209,7 @@ public final class VehicleInputHandler {
         electrics.set(ElectricSignals.STEERING_INPUT, steeringValue);
         electrics.set(ElectricSignals.THROTTLE_INPUT, throttleValue);
         electrics.set(ElectricSignals.BRAKE_INPUT, brakeValue);
+        electrics.set(ElectricSignals.PARKING_BRAKE_INPUT, handbrakeValue);
         electrics.set(ElectricSignals.CLUTCH_INPUT, clutchValue);
         electrics.set(ElectricSignals.STARTER_INPUT, starterPressed ? 1.0 : 0.0);
         if (shiftUpPressed && !shiftUpWasPressed) {
@@ -346,6 +350,8 @@ public final class VehicleInputHandler {
         electrics.set(ElectricSignals.STEERING_INPUT, 0.0);
         electrics.set(ElectricSignals.THROTTLE_INPUT, 0.0);
         electrics.set(ElectricSignals.BRAKE_INPUT, 0.0);
+        // Releasing the keyboard must never leave the parking brake latched on an exited car.
+        electrics.set(ElectricSignals.PARKING_BRAKE_INPUT, 0.0);
         electrics.set(ElectricSignals.CLUTCH_INPUT, 0.0);
         electrics.set(ElectricSignals.STARTER_INPUT, 0.0);
         vehicle.driverInputs.reset();

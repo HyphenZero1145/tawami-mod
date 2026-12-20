@@ -5,6 +5,7 @@ import me.mzy.tawami.minecraft.client.ClientVehicleManager;
 import me.mzy.tawami.minecraft.client.config.TawamiConfigManager;
 import me.mzy.tawami.minecraft.client.input.SeatAdjustController;
 import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
+import me.mzy.tawami.simulation.physics.electrics.ElectricSignals;
 import me.mzy.tawami.simulation.physics.lights.VehicleLighting;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
@@ -18,7 +19,7 @@ public final class ClientVehicleHudRenderer {
     private record HudState(int vehicleId, float engineRpm, float maxRpm, float speedKmh, String gear, String shiftMode,
                             float turboPressurePsi, float superchargerPressurePsi,
                             String lightsText, boolean electric, float batterySoc,
-                            float batteryChargeKWh, float batteryCapacityKWh) {}
+                            float batteryChargeKWh, float batteryCapacityKWh, boolean handbrake) {}
 
     private static volatile HudState state;
     private static double physicsTotalMs;
@@ -42,6 +43,7 @@ public final class ClientVehicleHudRenderer {
         double speedMps = Double.isFinite(vehicle.horizontalSpeedMps())
                 ? vehicle.horizontalSpeedMps() : vehicle.bodySpeedMps;
         float speedKmh = (float) Math.max(0.0, speedMps * 3.6);
+        boolean handbrake = vehicle.electrics.get(ElectricSignals.PARKING_BRAKE_INPUT) > 0.05;
         state = new HudState(vehicleId,
                 vehicle.powertrain.debugEngineRPM(),
                 vehicle.powertrain.debugMaxRPM(),
@@ -54,7 +56,8 @@ public final class ClientVehicleHudRenderer {
                 electric,
                 electric ? vehicle.powertrain.debugBatterySOC() : Float.NaN,
                 electric ? vehicle.powertrain.debugBatteryChargeKWh() : Float.NaN,
-                electric ? vehicle.powertrain.debugBatteryCapacityKWh() : Float.NaN);
+                electric ? vehicle.powertrain.debugBatteryCapacityKWh() : Float.NaN,
+                handbrake);
     }
 
     private static String lightsText(VehicleLighting lighting) {
@@ -234,7 +237,9 @@ public final class ClientVehicleHudRenderer {
         drawScaledCenteredText(context, client, gear, cx, cy - 6, 1.15f, gearColor);
 
         context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("LC  TCR  ABS"),
-                cx, cy - 29, 0x887E8899);
+                cx - 6, cy - 29, 0x887E8899);
+        context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("(P)"),
+                cx + 31, cy - 29, snapshot.handbrake() ? 0xFFFF4040 : 0x557E8899);
 
         context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("KM/H"),
                 cx, cy + 15, 0xFF9AA6B8);

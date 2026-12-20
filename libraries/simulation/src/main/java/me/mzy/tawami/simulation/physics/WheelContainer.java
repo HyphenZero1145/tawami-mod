@@ -498,7 +498,7 @@ public class WheelContainer {
         applyBrakes(brakeInput, 0.0f, dt);
     }
 
-    /** Applies service and parking-brake inputs; parking input is intentionally unbound for now. */
+    /** Applies service and parking-brake inputs; the parking input is the handbrake (Space). */
     public void applyBrakes(float brakeInput, float parkingBrakeInput, float dt) {
         if (dt <= 0.0f) return;
         float input = Math.clamp(brakeInput, 0.0f, 1.0f);
