@@ -921,6 +921,12 @@ public final class PowertrainSystem implements PowertrainControlPort {
                 +unit.jointStiffness[1]*unit.jointAngle[1]*unit.jointAngle[1]);
     }
     public float debugEngineRPM() { return rpm; }
+    /** Authored maximum RPM for the primary drive, used by the speedometer tachometer scale. */
+    public float debugMaxRPM() {
+        if (units.length == 0) return 8000.0f;
+        double max = units[0].parameters.maxRPM();
+        return Double.isFinite(max) && max > 0.0 ? (float) max : 8000.0f;
+    }
     public float debugTurboAngularVelocity() { return turboAngularVelocity; }
     public float debugTurboPressureTargetPSI() { return turboPressureTargetPSI; }
     public float debugTurboPressurePSI() { return turboPressurePSI; }

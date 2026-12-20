@@ -5,13 +5,14 @@ import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
 import me.mzy.tawami.simulation.physics.lights.VehicleLighting;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
 import net.minecraft.text.Text;
 
 import java.util.Locale;
 
 /** Minimal powertrain HUD for the Tawami vehicle the local player is riding. */
 public final class ClientVehicleHudRenderer {
-    private record HudState(int vehicleId, float engineRpm, String gear, String shiftMode,
+    private record HudState(int vehicleId, float engineRpm, float maxRpm, float speedKmh, String gear, String shiftMode,
                             float turboPressurePsi, float superchargerPressurePsi,
                             String lightsText, boolean electric, float batterySoc,
                             float batteryChargeKWh, float batteryCapacityKWh) {}
@@ -35,8 +36,13 @@ public final class ClientVehicleHudRenderer {
             return;
         }
         boolean electric = vehicle.powertrain.isElectricDrive();
+        double speedMps = Double.isFinite(vehicle.horizontalSpeedMps())
+                ? vehicle.horizontalSpeedMps() : vehicle.bodySpeedMps;
+        float speedKmh = (float) Math.max(0.0, speedMps * 3.6);
         state = new HudState(vehicleId,
                 vehicle.powertrain.debugEngineRPM(),
+                vehicle.powertrain.debugMaxRPM(),
+                speedKmh,
                 vehicle.powertrain.debugCurrentGearName(),
                 vehicle.powertrain.drivingShiftDisplay(),
                 vehicle.powertrain.debugTurboPressurePSI(),
@@ -96,6 +102,8 @@ public final class ClientVehicleHudRenderer {
                     || client.player.getVehicle() == null
                     || client.player.getVehicle().getId() != snapshot.vehicleId()) return;
 
+            drawSpeedometer(drawContext, client, snapshot);
+
             if (snapshot.electric()) {
                 drawContext.drawTextWithShadow(client.textRenderer,
                         Text.literal(String.format(Locale.ROOT, "Motor RPM: %.0f", snapshot.engineRpm())), 10, 20, 0xFFFFFF);
@@ -130,5 +138,94 @@ public final class ClientVehicleHudRenderer {
             drawContext.drawTextWithShadow(client.textRenderer,
                     Text.literal("Lights: " + snapshot.lightsText()), 10, snapshot.electric() ? 62 : 60, 0xFFFFFF);
         });
+    }
+
+    /** Reference-style circular tachometer/speedometer in the lower-right HUD corner. */
+    private static void drawSpeedometer(DrawContext context, MinecraftClient client, HudState snapshot) {
+        int radius = 56;
+        int cx = context.getScaledWindowWidth() - radius - 18;
+        int cy = context.getScaledWindowHeight() - radius - 18;
+        if (cx - radius < 0 || cy - radius < 0) return;
+
+        // Panel disc and rim.
+        fillCircle(context, cx, cy, radius, 0xB80A0C10);
+        fillCircle(context, cx, cy, radius - 2, 0xB812151B);
+
+        float maxRpm = Float.isFinite(snapshot.maxRpm()) && snapshot.maxRpm() > 0.0f
+                ? snapshot.maxRpm() : 8000.0f;
+        int maxTicks = Math.max(6, Math.min(12, (int) Math.ceil(maxRpm / 1000.0f)));
+        double redlineFraction = 0.88;
+
+        for (int i = 0; i <= maxTicks; i++) {
+            double frac = i / (double) maxTicks;
+            double angle = Math.toRadians(135.0 + frac * 270.0);
+            double c = Math.cos(angle), s = Math.sin(angle);
+            boolean red = frac >= redlineFraction;
+            int tickColor = red ? 0xFFFF3B5C : 0xFFD3D8E0;
+            drawLine(context, cx + c * 52.0, cy + s * 52.0, cx + c * 44.0, cy + s * 44.0, tickColor, 2);
+            int labelX = (int) Math.round(cx + c * 36.0);
+            int labelY = (int) Math.round(cy + s * 36.0);
+            context.drawCenteredTextWithShadow(client.textRenderer, Text.literal(Integer.toString(i)),
+                    labelX, labelY - 4, red ? 0xFFFF6B84 : 0xFFCDD3DD);
+            if (i < maxTicks) {
+                double midAngle = Math.toRadians(135.0 + (i + 0.5) * 270.0 / maxTicks);
+                double mc = Math.cos(midAngle), ms = Math.sin(midAngle);
+                drawLine(context, cx + mc * 50.0, cy + ms * 50.0, cx + mc * 46.0, cy + ms * 46.0,
+                        0x88979EAA, 1);
+            }
+        }
+
+        // Needle.
+        float rpmNorm = Math.max(0.0f, Math.min(1.0f, snapshot.engineRpm() / (maxTicks * 1000.0f)));
+        double needleAngle = Math.toRadians(135.0 + rpmNorm * 270.0);
+        double nc = Math.cos(needleAngle), ns = Math.sin(needleAngle);
+        drawLine(context, cx + nc * 2.0, cy + ns * 2.0, cx + nc * 40.0, cy + ns * 40.0, 0xFFFFFFFF, 2);
+
+        // Center gear bubble.
+        fillCircle(context, cx, cy - 1, 15, 0xFFD8DEE8);
+        fillCircle(context, cx, cy - 1, 13, 0xFF0C0F15);
+        String gear = snapshot.gear() == null || snapshot.gear().isBlank() ? "N" : snapshot.gear();
+        int gearColor = "R".equalsIgnoreCase(gear) ? 0xFFFF6B6B : 0xFFFFFFFF;
+        drawScaledCenteredText(context, client, gear, cx, cy - 6, 1.15f, gearColor);
+
+        // Indicator labels in the upper inner arc (decorative, matching the reference look).
+        context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("LC  TCR  ABS"),
+                cx, cy - 29, 0x887E8899);
+
+        // Speed readout.
+        context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("KM/H"),
+                cx, cy + 15, 0xFF9AA6B8);
+        int speed = Math.max(0, Math.round(snapshot.speedKmh()));
+        drawScaledCenteredText(context, client, Integer.toString(speed), cx, cy + 26, 2.0f, 0xFFFFFFFF);
+    }
+
+    private static void drawScaledCenteredText(DrawContext context, MinecraftClient client, String text,
+                                               int centerX, int topY, float scale, int color) {
+        var matrices = context.getMatrices();
+        matrices.push();
+        matrices.translate(centerX, topY, 0.0f);
+        matrices.scale(scale, scale, 1.0f);
+        context.drawCenteredTextWithShadow(client.textRenderer, Text.literal(text), 0, 0, color);
+        matrices.pop();
+    }
+
+    private static void fillCircle(DrawContext context, int cx, int cy, int radius, int color) {
+        int r2 = radius * radius;
+        for (int dy = -radius; dy <= radius; dy++) {
+            int dx = (int) Math.sqrt(Math.max(0, r2 - dy * dy));
+            context.fill(cx - dx, cy + dy, cx + dx + 1, cy + dy + 1, color);
+        }
+    }
+
+    private static void drawLine(DrawContext context, double x0, double y0, double x1, double y1,
+                                 int color, int thickness) {
+        double dx = x1 - x0, dy = y1 - y0;
+        int steps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+        for (int i = 0; i <= steps; i++) {
+            double t = i / (double) steps;
+            int x = (int) Math.round(x0 + dx * t);
+            int y = (int) Math.round(y0 + dy * t);
+            context.fill(x, y, x + thickness, y + thickness, color);
+        }
     }
 }
