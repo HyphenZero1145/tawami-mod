@@ -162,8 +162,61 @@ class DrivingShiftControllerTest {
         assertTrue(controller.lockup() > 0);
     }
 
+    @Test void launchControlHoldsRevOnTheBrakeThenLaunchesAndHandsBack() {
+        var controller = controller(Kind.DCT, Map.of());
+        gears.select(2); // first gear, ratio 3; max RPM 6000 -> launch target 3600
+        // Standstill, brake + full throttle: launch control holds the clutch open.
+        lcStep(controller, .01, 1f, 0f, 1f, 0f, 3500, 0);
+        assertEquals(1, controller.launchPhase());
+        assertEquals(1.0f, controller.pedal, 1e-6f);
+        assertTrue(controller.throttle > 0f && controller.throttle < 0.5f, "governor backs off near the target");
+        lcStep(controller, .01, 1f, 0f, 1f, 0f, 3000, 0);
+        assertEquals(1.0f, controller.throttle, 1e-6f, "below the target the governor asks for full throttle");
+        // Shift requests are ignored while launch control holds.
+        controller.step(.01, 0, true, true, false, 1, 0, 1f, 0f, 1f, 0f, true, 3500, 0, 0, 120, 0, 0);
+        assertEquals(2, gears.index());
+
+        // Brake released: launch phase, the clutch bites hard at the launch RPM.
+        lcStep(controller, .01, 1f, 0f, 0f, 0f, 3500, 300);
+        assertEquals(2, controller.launchPhase());
+        assertTrue(controller.pedal < 1.0f, "clutch drops at the held launch RPM");
+        // Automatic shifting stays suppressed until the driveline catches up (3600 * 0.92 = 3312).
+        controller.step(.01, 0, true, true, false, 0, 0, 1f, 0f, 0f, 0f, true, 3500, 1000, 25, 120, 0, 0);
+        assertEquals(2, controller.launchPhase());
+        assertEquals(2, gears.index());
+
+        // Coupled RPM reaches the launch RPM: launch control exits.
+        controller.step(.01, 0, true, true, false, 0, 0, 1f, 0f, 0f, 0f, true, 3500, 1150, 5, 120, 0, 0);
+        assertEquals(0, controller.launchPhase());
+    }
+
+    @Test void launchControlArmsOnTheHandbrakeAndWorksForAutomaticGearboxes() {
+        var controller = controller(Kind.AT, Map.of());
+        gears.select(2);
+        lcStep(controller, .01, 1f, 0f, 0f, 1f, 3000, 0);
+        assertEquals(1, controller.launchPhase());
+        assertEquals(0f, controller.pedal, 1e-6f, "converter cars have no clutch pedal to hold");
+        lcStep(controller, .01, 0f, 0f, 0f, 1f, 3000, 0);
+        assertEquals(0, controller.launchPhase(), "lifting the throttle cancels without launching");
+    }
+
+    @Test void launchControlNeedsClutchOrConverterControl() {
+        var controller = controller(Kind.MANUAL, Map.of());
+        gears.select(2);
+        controller.step(.01, 0, false, false, false, 0, 0, 1f, 0f, 1f, 0f, true, 3000, 0, 0, 120, 0, 0);
+        assertEquals(0, controller.launchPhase(), "a manual car with no clutch assist cannot hold the clutch");
+        controller.step(.01, 0, true, false, false, 0, 0, 1f, 0f, 1f, 0f, true, 3000, 0, 0, 120, 0, 0);
+        assertEquals(1, controller.launchPhase());
+    }
+
     private DrivingShiftController controller(Kind kind, Map<String, Object> authored) {
         return new DrivingShiftController(kind, gears, 800, 6000, authored, Map.of());
+    }
+
+    private static void lcStep(DrivingShiftController controller, double dt, float throttle, float pedal,
+                               float brake, float parkingBrake, double rpm, double outputRpm) {
+        controller.step(dt, 0, true, true, false, 0, 0, throttle, pedal, brake, parkingBrake,
+                true, rpm, outputRpm, 0, 120, 0, 0);
     }
 
     private static void step(DrivingShiftController controller, double dt, double mode, int shifts,

@@ -364,6 +364,9 @@ Working so far:
      half-shafts, battery SOC, discharge and lift-off/brake regeneration)
    - turbocharger (prototype) and supercharger
    - manual and dual-clutch gearboxes, friction clutch, torque converter
+   - launch control (LC): hold brake/handbrake + full throttle at standstill to
+     pin the engine at ~60% redline with the clutch open, release the brake to
+     launch at that RPM (AT, DCT and manuals with clutch assist)
    - range box, split shafts and nested split couplings
    - open differential and the torsion reactor
    - per-wheel and reactor torque-reaction paths

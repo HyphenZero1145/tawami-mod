@@ -20,7 +20,7 @@ public final class ClientVehicleHudRenderer {
                             float turboPressurePsi, float superchargerPressurePsi,
                             String lightsText, boolean electric, float batterySoc,
                             float batteryChargeKWh, float batteryCapacityKWh, boolean handbrake,
-                            boolean absEquipped, boolean absActive) {}
+                            boolean absEquipped, boolean absActive, int launchControlPhase) {}
 
     private static volatile HudState state;
     private static double physicsTotalMs;
@@ -60,7 +60,7 @@ public final class ClientVehicleHudRenderer {
                 electric ? vehicle.powertrain.debugBatterySOC() : Float.NaN,
                 electric ? vehicle.powertrain.debugBatteryChargeKWh() : Float.NaN,
                 electric ? vehicle.powertrain.debugBatteryCapacityKWh() : Float.NaN,
-                handbrake, absEquipped, absActive);
+                handbrake, absEquipped, absActive, vehicle.powertrain.debugLaunchControlPhase());
     }
 
     private static String lightsText(VehicleLighting lighting) {
@@ -248,7 +248,10 @@ public final class ClientVehicleHudRenderer {
         int tcrWidth = client.textRenderer.getWidth(tcr);
         int absWidth = client.textRenderer.getWidth(abs);
         int lampX = cx - 8 - (lcWidth + gap + tcrWidth + gap + absWidth) / 2;
-        context.drawTextWithShadow(client.textRenderer, Text.literal(lc), lampX, lampY, 0x887E8899);
+        // LC lamp: grey on standby, amber while holding launch RPM, red while launching.
+        int lcColor = snapshot.launchControlPhase() == 1 ? 0xFFFFB020
+                : (snapshot.launchControlPhase() == 2 ? 0xFFFF4040 : 0x887E8899);
+        context.drawTextWithShadow(client.textRenderer, Text.literal(lc), lampX, lampY, lcColor);
         lampX += lcWidth + gap;
         context.drawTextWithShadow(client.textRenderer, Text.literal(tcr), lampX, lampY, 0x887E8899);
         lampX += tcrWidth + gap;

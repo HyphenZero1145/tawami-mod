@@ -45,6 +45,18 @@ final class DrivingShiftController {
     private static final double DEFAULT_CLUTCH_IN_RATE = 15;
     private static final double DEFAULT_CLUTCH_OUT_RATE = 10;
     private static final double DEFAULT_DCT_LAUNCH_RATE = 5;
+    // Launch control: standing start with brake + full throttle pins the engine at a fraction
+    // of the redline with the clutch held open; releasing the brake drops the clutch at that
+    // RPM and the governor keeps regulating until the driveline catches up with the launch RPM.
+    private static final double LC_ARM_THROTTLE = 0.80;
+    private static final double LC_RELEASE_THROTTLE = 0.30;
+    private static final double LC_STANDSTILL_SPEED = 1.0;
+    private static final double LC_ROLLING_SPEED = 1.5;
+    private static final double LC_RPM_FRACTION = 0.60;
+    private static final double LC_RPM_BAND = 500.0;
+    private static final double LC_EXIT_COUPLED_FRACTION = 0.92;
+    private static final double LC_MAX_HOLD_SECONDS = 20.0;
+    private static final double LC_MAX_LAUNCH_SECONDS = 6.0;
 
     enum Kind { MANUAL, DCT, AT }
 
@@ -59,6 +71,8 @@ final class DrivingShiftController {
     private int atFromGear;
     private boolean holding, downshift, upshift, sport, clutchAssist, automaticPending;
     private int pending = -1;
+    private boolean launchHold, launchRun;
+    private double launchTime, launchRpm;
     float throttle, pedal;
 
     DrivingShiftController(Kind kind, ManualGearboxSolver gearbox, double idle, double max,
@@ -92,6 +106,9 @@ final class DrivingShiftController {
     boolean defaultsToSport() { return kind != Kind.MANUAL; }
     boolean sport() { return sport; }
     boolean holding() { return sport && holding; }
+    /** Launch control phase: 0 idle, 1 holding the launch RPM on the brake, 2 launching. */
+    int launchPhase() { return launchHold ? 1 : launchRun ? 2 : 0; }
+    boolean launchActive() { return launchHold || launchRun; }
     boolean clutchAssist() { return clutchAssist; }
     double dctTime() { return dctTime; }
     boolean atShifting() { return kind == Kind.AT && shiftTime > 0; }
@@ -115,10 +132,20 @@ final class DrivingShiftController {
         lockup = 0;
         pending = -1;
         downshift = upshift = holding = clutchAssist = automaticPending = false;
+        launchHold = launchRun = false;
+        launchTime = launchRpm = 0;
     }
 
     void step(double dt, double mode, boolean autoClutch, boolean revMatch, boolean lift,
               long up, long down, float driverThrottle, float driverPedal, float driverBrake,
+              boolean running, double rpm, double outputRpm,
+              double speed, double outputRpmPerMps, double sideslip, double wheelSpin) {
+        step(dt, mode, autoClutch, revMatch, lift, up, down, driverThrottle, driverPedal, driverBrake, 0.0f,
+                running, rpm, outputRpm, speed, outputRpmPerMps, sideslip, wheelSpin);
+    }
+
+    void step(double dt, double mode, boolean autoClutch, boolean revMatch, boolean lift,
+              long up, long down, float driverThrottle, float driverPedal, float driverBrake, float driverParkingBrake,
               boolean running, double rpm, double outputRpm,
               double speed, double outputRpmPerMps, double sideslip, double wheelSpin) {
         boolean nextSport = mode == 0 ? defaultsToSport() : mode > 0;
@@ -132,6 +159,9 @@ final class DrivingShiftController {
         sport = nextSport;
         clutchAssist = kind == Kind.MANUAL && (sport || autoClutch);
         boolean pedalOverride = kind == Kind.MANUAL && driverPedal > PEDAL_OVERRIDE;
+        boolean launchCapable = kind != Kind.MANUAL || (clutchAssist && !pedalOverride);
+        updateLaunchControl(dt, launchCapable, running, rpm, Math.abs(outputRpm * gearbox.ratio()),
+                speed, gearbox.ratio() > 0, driverThrottle, driverBrake, driverParkingBrake);
         updateHold(dt, speed, sideslip, wheelSpin);
         cooldown = Math.max(0, cooldown - dt);
         shiftTime = Math.max(0, shiftTime - dt);
@@ -150,7 +180,7 @@ final class DrivingShiftController {
             automaticPending = false;
         }
         int current = gearbox.index();
-        boolean playerRequest = up != 0 || down != 0;
+        boolean playerRequest = (up != 0 || down != 0) && !launchActive();
         if (playerRequest) {
             if (automaticPending) {
                 pending = -1;
@@ -169,7 +199,7 @@ final class DrivingShiftController {
                 }
             }
         } else if ((pending < 0 || automaticPending) && sport && !holding && running
-                && !pedalOverride && cooldown == 0 && !atShifting()) {
+                && !launchActive() && !pedalOverride && cooldown == 0 && !atShifting()) {
             int target = automaticTarget(current, speed, outputRpmPerMps, outputRpm, downFraction, upFraction, canUpshift);
             if (target != current) {
                 if (kind == Kind.MANUAL) {
@@ -233,6 +263,20 @@ final class DrivingShiftController {
             };
         }
 
+        if (launchHold) {
+            // Launch control hold: clutch stays open and the governor pins the engine at launchRpm.
+            throttle = launchGovernor(rpm, driverThrottle);
+            if (kind != Kind.AT) {
+                assistPedal = 0;
+                pedal = 1.0f;
+            }
+            return;
+        }
+        if (launchRun) {
+            // Clutch is biting: keep regulating the engine around the launch RPM until lock-up.
+            throttle = launchGovernor(rpm, driverThrottle);
+        }
+
         if ((clutchAssist && !pedalOverride) || kind == Kind.DCT) {
             double desired = blipping && kind == Kind.MANUAL && shiftTime > 0 ? 1
                     : launchPedal(running, rpm, Math.abs(outputRpm * gearbox.ratio()), driverThrottle);
@@ -240,6 +284,46 @@ final class DrivingShiftController {
             pedal = (float) Math.max(pedal, assistPedal);
         } else {
             assistPedal = pedal;
+        }
+    }
+
+    private float launchGovernor(double rpm, float driverThrottle) {
+        double governor = Math.clamp((launchRpm - rpm) / LC_RPM_BAND, 0.0, 1.0);
+        return (float) Math.min(governor, Math.max(0.0f, driverThrottle));
+    }
+
+    private void updateLaunchControl(double dt, boolean capable, boolean running, double rpm, double coupledRpm,
+                                     double speed, boolean forward, float driverThrottle,
+                                     float driverBrake, float driverParkingBrake) {
+        boolean brakeHeld = driverBrake > 0.5f || driverParkingBrake > 0.5f;
+        double targetRpm = Math.clamp(max * LC_RPM_FRACTION, idle * 2.5, max * 0.8);
+        if (!launchHold && !launchRun) {
+            if (capable && running && forward && !holding && pending < 0 && !atShifting()
+                    && speed < LC_STANDSTILL_SPEED && brakeHeld && driverThrottle >= LC_ARM_THROTTLE) {
+                launchHold = true;
+                launchRpm = targetRpm;
+                launchTime = 0;
+            }
+            return;
+        }
+        launchTime += dt;
+        if (launchHold) {
+            if (!capable || !running || !forward || driverThrottle < LC_RELEASE_THROTTLE
+                    || launchTime > LC_MAX_HOLD_SECONDS) {
+                launchHold = false; // cancelled before launching
+            } else if (!brakeHeld) {
+                launchHold = false; // brake released with the throttle held: launch
+                launchRun = true;
+                launchTime = 0;
+            } else if (speed > LC_ROLLING_SPEED) {
+                launchHold = false; // rolling away despite the brake
+            }
+            return;
+        }
+        if (!capable || !running || driverThrottle < LC_RELEASE_THROTTLE || brakeHeld
+                || coupledRpm >= launchRpm * LC_EXIT_COUPLED_FRACTION
+                || launchTime > LC_MAX_LAUNCH_SECONDS) {
+            launchRun = false; // driveline has caught up: hand control back to the normal shift policy
         }
     }
 
