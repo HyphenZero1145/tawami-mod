@@ -409,6 +409,7 @@ public class SoftBodyVehicle {
     }
 
     void applyLatchOpeningForces(float dt) {
+        couplers.applyLatchGroupForces(nodes, dt);
         for (int i = 0; i < latchOpenings.size();) {
             var opening = latchOpenings.get(i);
             if (couplers.canPushLatchOpen(opening.group()) && opening.assist().apply(nodes, boundedBeams, dt)) {

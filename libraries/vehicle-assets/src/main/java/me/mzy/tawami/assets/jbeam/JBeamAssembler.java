@@ -200,6 +200,11 @@ public class JBeamAssembler {
                     attachedCount++;
                 }
             }
+            for (CouplerRegistry.GroupForce force : couplerRegistry.groupForces) {
+                vehicle.couplers.configureLatchGroupForces(force.controllerName,
+                        force.openMagnitude, force.openDuration,
+                        force.closeMagnitude, force.closeDuration);
+            }
             for (CouplerRegistry.CouplerDef source : couplerRegistry.definitions) {
                 if (source.couplerTag != null && !source.couplerTag.isEmpty()) {
                     CouplerRegistry.CouplerDef bestTarget = null;
