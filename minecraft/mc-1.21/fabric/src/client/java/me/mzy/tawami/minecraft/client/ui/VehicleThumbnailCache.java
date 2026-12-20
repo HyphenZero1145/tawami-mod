@@ -6,6 +6,7 @@ import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
 
+import java.io.ByteArrayInputStream;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -62,7 +63,11 @@ final class VehicleThumbnailCache implements AutoCloseable {
         }
         NativeImage image = null;
         try {
-            image = NativeImage.read(thumbnail.bytes());
+            // Use the InputStream overload: NativeImage.read(byte[]) copies the whole
+            // file onto the small LWJGL MemoryStack and throws "Out of stack space"
+            // for previews larger than ~64 KiB, while the stream overload allocates
+            // native memory of any size.
+            image = NativeImage.read(new ByteArrayInputStream(thumbnail.bytes()));
             int width = image.getWidth();
             int height = image.getHeight();
             if (width <= 0 || height <= 0) {
@@ -73,7 +78,7 @@ final class VehicleThumbnailCache implements AutoCloseable {
             Identifier id = Identifier.of("tawami", "dynamic/vehicle_thumb_" + (nextId++));
             client.getTextureManager().registerTexture(id, texture);
             return new Texture(id, width, height);
-        } catch (Exception e) {
+        } catch (Exception | OutOfMemoryError e) {
             if (image != null) {
                 image.close();
             }
