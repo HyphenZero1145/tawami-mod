@@ -7,7 +7,9 @@ import me.mzy.tawami.assets.material.MaterialDefinition;
 import me.mzy.tawami.assets.material.MaterialLibrary;
 import me.mzy.tawami.assets.material.MaterialRenderPlan;
 import me.mzy.tawami.assets.material.MaterialRenderPlanner;
+import me.mzy.tawami.assets.material.RgbaColor;
 import me.mzy.tawami.assets.material.TextureResource;
+import me.mzy.tawami.assets.material.VehiclePaintColor;
 import me.mzy.tawami.visuals.model.FlexbodyBindingUtil;
 import me.mzy.tawami.simulation.physics.FlexbodyContainer;
 import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
@@ -151,7 +153,8 @@ public class PhysicsVehicleRenderer extends EntityRenderer<PhysicsVehicleEntity>
             Matrix4f projection = RenderSystem.getProjectionMatrix();
 
             if (!FlexbodyGpuStore.pipelineFor(flex).getSubMeshRanges().isEmpty()) {
-                renderSubMeshes(vehicle, flex, modelView, projection, packedLight);
+                RgbaColor paintOverride = VehiclePaintColor.parse(entity.getPaintColor());
+                renderSubMeshes(vehicle, flex, modelView, projection, packedLight, paintOverride);
             } else {
                 // No per-material ranges computed: draw the whole mesh against the
                 // shared white fallback texture, which is always a valid Sampler0.
@@ -216,14 +219,14 @@ public class PhysicsVehicleRenderer extends EntityRenderer<PhysicsVehicleEntity>
      * differ (cutout materials carry an alpha map composed into the diffuse).
      */
     private void renderSubMeshes(SoftBodyVehicle vehicle, FlexbodyContainer flex, Matrix4f modelView,
-                                 Matrix4f projection, int packedLight) {
+                                 Matrix4f projection, int packedLight, RgbaColor paintOverride) {
         List<RangeDraw> opaqueCutout = new ArrayList<>();
         List<RangeDraw> translucent = new ArrayList<>();
         List<RangeDraw> emissive = new ArrayList<>();
         for (SubMeshRange range : FlexbodyGpuStore.pipelineFor(flex).getSubMeshRanges()) {
             ResolvedMaterial resolved = resolveMaterial(vehicle, flex, range);
             MaterialDefinition material = resolved.material();
-            MaterialRenderPlan plan = MaterialRenderPlanner.plan(material);
+            MaterialRenderPlan plan = VehiclePaintColor.applyTo(MaterialRenderPlanner.plan(material), paintOverride);
             MaterialRenderPlan emissivePlan = resolved.glowLevel() > 0
                     ? MaterialRenderPlanner.emissivePlan(material) : null;
             RangeDraw draw = new RangeDraw(range, plan, material, resolved.glowLevel(), emissivePlan);

@@ -200,10 +200,14 @@ names are case-insensitive and accept both Xbox and PlayStation labels
 
 ### Spawn a vehicle
 
-`/spawnvehicle <name> <pcFile>`
+`/spawnvehicle <name> <pcFile> [color]`
 
 - `<name>`: vehicle identifier from the compatible vehicle data
 - `<pcFile>`: vehicle configuration / preset file
+- `[color]` (optional): paint color name (for example `red`, `silver`,
+  `sky_blue`) or hex value (`#ff8000`, `0xff8000`). Two-layer BeamNG paint
+  materials (`colorPaletteMap` + paint mask) are tinted with this color; leaving
+  it out keeps the original material paint.
 
 ---
 
