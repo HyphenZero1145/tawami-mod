@@ -47,9 +47,16 @@ public final class ClientVehicleCommands {
                     .then(pcArgument);
             dispatcher.register(ClientCommandManager.literal("spawnvehicle").then(nameArgument));
             dispatcher.register(ClientCommandManager.literal("tawami")
+                    .executes(context -> {
+                        TawamiMenuScreen.requestOpen(catalog);
+                        return 1;
+                    })
                     .then(ClientCommandManager.literal("menu").executes(context -> {
-                        MinecraftClient client = MinecraftClient.getInstance();
-                        client.setScreen(new TawamiMenuScreen(catalog));
+                        TawamiMenuScreen.requestOpen(catalog);
+                        return 1;
+                    }))
+                    .then(ClientCommandManager.literal("ui").executes(context -> {
+                        TawamiMenuScreen.requestOpen(catalog);
                         return 1;
                     }))
                     .then(ClientCommandManager.literal("transmission")

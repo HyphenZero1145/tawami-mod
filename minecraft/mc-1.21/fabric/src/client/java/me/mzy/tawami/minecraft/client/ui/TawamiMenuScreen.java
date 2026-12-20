@@ -31,6 +31,31 @@ import java.util.function.Consumer;
  * Commands remain available alongside this screen.
  */
 public final class TawamiMenuScreen extends Screen {
+    private static volatile boolean openRequested;
+    private static volatile VehicleCatalog pendingCatalog;
+
+    /** Queues opening after the current chat/command or key screen transition finishes. */
+    public static void requestOpen(VehicleCatalog catalog) {
+        if (catalog != null) {
+            pendingCatalog = catalog;
+            openRequested = true;
+        }
+    }
+
+    /** Client-tick hook that opens a queued menu once no other screen is active. */
+    public static void tickPendingOpen(net.minecraft.client.MinecraftClient client) {
+        if (!openRequested || client.player == null || client.currentScreen != null) return;
+        VehicleCatalog catalog = pendingCatalog;
+        if (catalog == null) {
+            openRequested = false;
+            return;
+        }
+        openRequested = false;
+        pendingCatalog = null;
+        client.setScreen(new TawamiMenuScreen(catalog));
+        me.mzy.tawami.minecraft.Tawami.LOGGER.info("Opened Tawami menu screen");
+    }
+
     private enum Page {
         SPAWN("Spawn"),
         VEHICLE("Vehicle"),

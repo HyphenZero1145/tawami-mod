@@ -38,6 +38,8 @@ public class TawamiClient implements ClientModInitializer {
 	public static final AsyncPhysicsScheduler PHYSICS_SCHEDULER = new AsyncPhysicsScheduler(PHYSICS_WORLD);
 	public static final File GAME_DIR = FabricLoader.getInstance().getGameDir().toFile();
 	private static KeyBinding menuKey;
+	private static boolean menuKeyWasDown;
+	private static net.minecraft.client.network.ClientPlayerEntity lastHintPlayer;
 
 	@Override
 	public void onInitializeClient() {
@@ -72,11 +74,20 @@ public class TawamiClient implements ClientModInitializer {
 		menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.tawami.menu",
 				InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "key.categories.misc"));
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
-			while (menuKey.wasPressed()) {
-				if (client.currentScreen == null && client.player != null) {
-					client.setScreen(new TawamiMenuScreen(vehicleCatalog));
-				}
+			while (menuKey != null && menuKey.wasPressed()) {
+				TawamiMenuScreen.requestOpen(vehicleCatalog);
 			}
+			long window = client.getWindow().getHandle();
+			boolean keyDown = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_K);
+			if (keyDown && !menuKeyWasDown) {
+				TawamiMenuScreen.requestOpen(vehicleCatalog);
+			}
+			menuKeyWasDown = keyDown;
+			if (client.player != null && client.player != lastHintPlayer) {
+				lastHintPlayer = client.player;
+				client.player.sendMessage(Text.literal("[Tawami] Press K or run /tawami menu to open the Tawami menu"), false);
+			}
+			TawamiMenuScreen.tickPendingOpen(client);
 		});
 
 		ClientVehicleManager.initRenderHooks(); // 初始化渲染
