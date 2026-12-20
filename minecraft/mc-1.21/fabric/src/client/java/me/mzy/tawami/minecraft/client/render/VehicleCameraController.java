@@ -14,6 +14,13 @@ public final class VehicleCameraController {
      * relative to Minecraft's eye-level horizon, especially on low sports cars.
      */
     static final double DRIVER_EYE_LIFT = 0.08;
+    /**
+     * Raises the third-person chase camera above the vehicle's mass centre so
+     * the car is viewed from above its roof instead of at bumper height.
+     */
+    static final double EXTERIOR_CAMERA_LIFT_MIN = 0.30;
+    static final double EXTERIOR_CAMERA_LIFT_MAX = 0.80;
+    static final double EXTERIOR_CAMERA_LIFT_FACTOR = 0.35;
 
     private VehicleCameraController() {
     }
@@ -36,6 +43,12 @@ public final class VehicleCameraController {
 
     static Vec3d seatEyePosition(Vec3d entityPos, float[] eye) {
         return entityPos.add(eye[0], eye[1] + DRIVER_EYE_LIFT, eye[2]);
+    }
+
+    static double exteriorCameraLift(double vehicleHeight) {
+        double basis = Double.isFinite(vehicleHeight) ? Math.max(0.0, vehicleHeight) : 0.0;
+        return Math.max(EXTERIOR_CAMERA_LIFT_MIN,
+                Math.min(EXTERIOR_CAMERA_LIFT_MAX, basis * EXTERIOR_CAMERA_LIFT_FACTOR));
     }
 
     /** Uses the same render timeline and origin as the vehicle skinning path. */
@@ -107,6 +120,7 @@ public final class VehicleCameraController {
         double distance = metadata != null
                 ? Math.max(1.0, metadata.distance())
                 : Math.max(3.0, bounds.horizontalLength() * 1.25);
+        center = center.add(0.0, exteriorCameraLift(bounds.height()), 0.0);
         Vector3f forward = camera.getHorizontalPlane();
         return center.subtract(forward.x * distance, forward.y * distance, forward.z * distance);
     }
