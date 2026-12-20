@@ -9,19 +9,33 @@ import org.joml.Vector3f;
 
 /** Resolves the best available BeamNG camera into Minecraft world space. */
 public final class VehicleCameraController {
+    /**
+     * Small upward driver-eye lift: raw seat occupant anchors sit slightly low
+     * relative to Minecraft's eye-level horizon, especially on low sports cars.
+     */
+    static final double DRIVER_EYE_LIFT = 0.08;
+
     private VehicleCameraController() {
     }
 
     public static Vec3d resolve(Camera camera, SoftBodyVehicle vehicle, boolean thirdPerson, float tickDelta) {
         float[] eye = new float[3];
         if (!thirdPerson && sampleSeatDriver(vehicle, tickDelta, eye)) {
-            return me.mzy.tawami.minecraft.client.ClientVehicleManager.entityFor(vehicle).getPos().add(eye[0], eye[1], eye[2]);
+            return seatEyePosition(
+                    me.mzy.tawami.minecraft.client.ClientVehicleManager.entityFor(vehicle).getPos(), eye);
         }
         VehicleCameraData.InternalCamera internal = vehicle.cameras.preferredInternal();
         if (!thirdPerson && internal != null) {
-            return sampleWorldNode(vehicle, internal.nodeIndex(), tickDelta);
+            Vec3d internalPosition = sampleWorldNode(vehicle, internal.nodeIndex(), tickDelta);
+            return internalPosition == null
+                    ? null
+                    : internalPosition.add(0.0, DRIVER_EYE_LIFT, 0.0);
         }
         return resolveExterior(camera, vehicle, tickDelta);
+    }
+
+    static Vec3d seatEyePosition(Vec3d entityPos, float[] eye) {
+        return entityPos.add(eye[0], eye[1] + DRIVER_EYE_LIFT, eye[2]);
     }
 
     /** Uses the same render timeline and origin as the vehicle skinning path. */
