@@ -1,4 +1,4 @@
-# Tawami `alpha v0.2` 更新日志 / Release Notes
+# Tawami `alpha v0.2.1` 更新日志 / Release Notes
 
 ## 中文
 
