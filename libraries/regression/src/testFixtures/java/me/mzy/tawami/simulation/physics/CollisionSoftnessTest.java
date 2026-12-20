@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CollisionSoftnessTest {
     @Test
@@ -22,33 +23,50 @@ class CollisionSoftnessTest {
     }
 
     @Test
-    void softerSettingReducesBodyBeamForceAndYieldsEarlier() {
-        SoftBodyVehicle defaultVehicle = rig();
+    void softnessDoesNotChangeElasticBeamForceOrSuspensionStiffness() {
+        SoftBodyVehicle defaultVehicle = rig(1.0e9f, 1.0e9f);
         defaultVehicle.solveInternalForces(1.0e-3f, 1.0f);
         float defaultForce = Math.abs(defaultVehicle.nodes.forceX[0]);
 
-        SoftBodyVehicle softVehicle = rig();
+        SoftBodyVehicle softVehicle = rig(1.0e9f, 1.0e9f);
         softVehicle.setCollisionSoftness(2.0f);
         softVehicle.solveInternalForces(1.0e-3f, 1.0f);
         float softForce = Math.abs(softVehicle.nodes.forceX[0]);
 
-        assertEquals(defaultForce * 0.5f, softForce, 1.0e-3f,
-                "2x softness must halve the body beam's elastic force");
+        assertEquals(defaultForce, softForce, 1.0e-4f,
+                "collision softness must leave elastic spring/damping forces untouched");
+    }
+
+    @Test
+    void softerSettingYieldsEarlierAndCrumplesMore() {
+        SoftBodyVehicle defaultVehicle = rig(20.0f, 100.0f);
+        defaultVehicle.solveInternalForces(1.0e-3f, 1.0f);
+
+        SoftBodyVehicle softVehicle = rig(20.0f, 100.0f);
+        softVehicle.setCollisionSoftness(2.0f);
+        softVehicle.solveInternalForces(1.0e-3f, 1.0f);
+
+        assertEquals(Math.abs(defaultVehicle.nodes.forceX[0]),
+                Math.abs(softVehicle.nodes.forceX[0]), 1.0e-4f);
+        assertTrue(softVehicle.normalBeams.restLength[0] > defaultVehicle.normalBeams.restLength[0] + 1.0e-3f,
+                "2x collision softness must permanently deform the beam more for the same impact load");
         assertFalse(softVehicle.normalBeams.broken[0]);
         assertFalse(defaultVehicle.normalBeams.broken[0]);
     }
 
     @Test
     void wheelBoundBeamsAreNotSoftened() {
-        SoftBodyVehicle defaultVehicle = rig();
+        SoftBodyVehicle defaultVehicle = rig(20.0f, 100.0f);
         defaultVehicle.normalBeams.wheelId[0] = 0;
         defaultVehicle.solveInternalForces(1.0e-3f, 1.0f);
 
-        SoftBodyVehicle softVehicle = rig();
+        SoftBodyVehicle softVehicle = rig(20.0f, 100.0f);
         softVehicle.normalBeams.wheelId[0] = 0;
         softVehicle.setCollisionSoftness(2.0f);
         softVehicle.solveInternalForces(1.0e-3f, 1.0f);
 
+        assertEquals(defaultVehicle.normalBeams.restLength[0],
+                softVehicle.normalBeams.restLength[0], 1.0e-5f);
         assertEquals(Math.abs(defaultVehicle.nodes.forceX[0]),
                 Math.abs(softVehicle.nodes.forceX[0]), 1.0e-4f);
     }
@@ -66,7 +84,7 @@ class CollisionSoftnessTest {
         assertEquals(0.25f, world.plasticRelaxation());
     }
 
-    private static SoftBodyVehicle rig() {
+    private static SoftBodyVehicle rig(float deform, float maxDeform) {
         SoftBodyVehicle vehicle = new SoftBodyVehicle(null);
         vehicle.nodes.count = 2;
         vehicle.nodes.posX[0] = 0.0f;
@@ -79,8 +97,8 @@ class CollisionSoftnessTest {
         beams.actuationRatio[0] = 1.0f;
         beams.spring[0] = 200.0f;
         beams.damp[0] = 0.0f;
-        beams.deform[0] = 1.0e9f;
-        beams.maxDeform[0] = 1.0e9f;
+        beams.deform[0] = deform;
+        beams.maxDeform[0] = maxDeform;
         beams.strength[0] = 1.0e12f;
         beams.broken[0] = false;
         beams.breakGroupType[0] = 0;

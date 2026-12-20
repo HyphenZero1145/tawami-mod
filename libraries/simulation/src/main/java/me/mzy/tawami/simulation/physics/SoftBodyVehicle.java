@@ -127,10 +127,12 @@ public class SoftBodyVehicle {
     public double entityZ = 0.0;
 
     /**
-     * Runtime collision softness for authored body/suspension beams. Above 1.0
-     * lowers beam stiffness and plastic yield load so impacts deform the body
-     * more like a soft BeamNG crumple zone; 1.0 leaves authored values intact.
-     * Wheel-bound hub/tire beams are excluded so the pressure wheel stays stable.
+     * Runtime collision softness for authored body beams. Above 1.0 lowers the
+     * plastic yield threshold so impacts crumple/deform more easily like a soft
+     * BeamNG crumple zone; 1.0 leaves authored values intact. Elastic beam
+     * spring/damping rates are never changed, so suspension ride and handling
+     * stay identical. Wheel-bound hub/tire beams are excluded so the pressure
+     * wheel stays stable.
      */
     public float collisionSoftness() {
         return collisionSoftness;

@@ -102,8 +102,10 @@ file has these sections:
 
 `collision.softness` sets the default collision softness for newly spawned
 vehicles. `1.0` keeps the authored BeamNG beam response; values up to `2.0`
-lower the body-beam stiffness, damping and plastic yield load so impacts
-crumple more easily, while values down to `0.5` stiffen the body.
+lower the plastic yield threshold of non-wheel body beams so impacts crumple
+more easily, while values down to `0.5` stiffen the body against plastic
+deformation. Elastic spring/damping rates are not changed, so normal suspension
+ride and handling are unaffected.
 `collision.relaxation` is the contact penetration relaxation (0.05–1.0, default
 `1.0`) and `collision.plasticRelaxation` is the plastic deformation relaxation
 per substep (0.05–1.0, default `1.0`). The same controls are available in the

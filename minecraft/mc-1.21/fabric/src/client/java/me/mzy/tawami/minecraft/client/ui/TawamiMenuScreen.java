@@ -475,8 +475,8 @@ public final class TawamiMenuScreen extends Screen {
 
         if (page == Page.VEHICLE) {
             context.drawCenteredTextWithShadow(textRenderer,
-                    Text.literal(t("Collision softness: 1.0x = BeamNG-authored beams, higher = softer crumple",
-                            "碰撞软硬：1.0x = BeamNG 原始梁参数，越高越软")),
+                    Text.literal(t("Collision softness: crash crumple only, suspension springs unchanged, higher = softer",
+                            "碰撞软硬：仅影响碰撞溃缩，不改变悬挂弹簧，越高越易变形")),
                     this.width / 2, statusY - 12, MUTED);
         } else if (page == Page.SETTINGS) {
             context.drawCenteredTextWithShadow(textRenderer,
