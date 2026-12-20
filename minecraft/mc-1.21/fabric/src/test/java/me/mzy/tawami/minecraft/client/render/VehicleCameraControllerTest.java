@@ -43,13 +43,13 @@ class VehicleCameraControllerTest {
     }
 
     @Test
-    void firstPersonSeatEyeGetsSmallUpwardLift() {
+    void firstPersonSeatEyeGetsSmallDownwardOffset() {
         Vec3d lifted = VehicleCameraController.seatEyePosition(new Vec3d(10.0, 2.0, 20.0),
                 new float[]{0.2f, 1.1f, 0.3f});
         assertEquals(10.2, lifted.x, 1e-6);
         assertEquals(3.1 + VehicleCameraController.DRIVER_EYE_LIFT, lifted.y, 1e-6);
         assertEquals(20.3, lifted.z, 1e-6);
-        assertTrue(VehicleCameraController.DRIVER_EYE_LIFT > 0.0);
+        assertTrue(VehicleCameraController.DRIVER_EYE_LIFT < 0.0);
     }
 
     @Test

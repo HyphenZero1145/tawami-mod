@@ -10,10 +10,10 @@ import org.joml.Vector3f;
 /** Resolves the best available BeamNG camera into Minecraft world space. */
 public final class VehicleCameraController {
     /**
-     * Small upward driver-eye lift: raw seat occupant anchors sit slightly low
-     * relative to Minecraft's eye-level horizon, especially on low sports cars.
+     * Small downward driver-eye offset: the seat occupant anchor sits slightly
+     * high relative to the windshield opening, so lower the eye a little.
      */
-    static final double DRIVER_EYE_LIFT = 0.08;
+    static final double DRIVER_EYE_LIFT = -0.08;
     /**
      * Raises the third-person chase camera above the vehicle's mass centre so
      * the car is viewed from above its roof instead of at bumper height.
