@@ -266,7 +266,8 @@ public class PhysicsWorld {
                     nodes.posX,
                     nodes.posY,
                     nodes.posZ,
-                    nodes.count
+                    nodes.count,
+                    vehicle.wheels
             ));
         }
 

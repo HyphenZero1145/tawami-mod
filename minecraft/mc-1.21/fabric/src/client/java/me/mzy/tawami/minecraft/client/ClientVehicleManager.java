@@ -16,6 +16,7 @@ import me.mzy.tawami.assets.jbeam.JBeamLoader;
 import me.mzy.tawami.simulation.physics.NodeContainer;
 import me.mzy.tawami.simulation.physics.SoftBodyVehicle;
 import me.mzy.tawami.simulation.physics.PropRuntime;
+import me.mzy.tawami.simulation.physics.WheelVisualInterpolation;
 import me.mzy.tawami.minecraft.client.render.ComputeSkinningPipeline;
 import me.mzy.tawami.minecraft.client.render.FlexbodyGpuStore;
 import me.mzy.tawami.minecraft.entity.PhysicsVehicleEntity;
@@ -709,6 +710,20 @@ public final class ClientVehicleManager {
                                 tickDelta
                         );
                     }
+                    WheelVisualInterpolation.applySeparate(
+                            vehicle.wheels,
+                            nodes.count,
+                            nodes.renderSnapPrevX,
+                            nodes.renderSnapPrevY,
+                            nodes.renderSnapPrevZ,
+                            nodes.renderSnapCurrX,
+                            nodes.renderSnapCurrY,
+                            nodes.renderSnapCurrZ,
+                            tickDelta,
+                            sharedInterpX,
+                            sharedInterpY,
+                            sharedInterpZ
+                    );
                     offsetNodesFromCurrentToRenderedOrigin(
                             entityFor(vehicle).getPos(),
                             renderedEntityOrigin,
