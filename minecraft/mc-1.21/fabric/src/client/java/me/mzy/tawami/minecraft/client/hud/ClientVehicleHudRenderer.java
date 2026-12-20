@@ -19,7 +19,8 @@ public final class ClientVehicleHudRenderer {
     private record HudState(int vehicleId, float engineRpm, float maxRpm, float speedKmh, String gear, String shiftMode,
                             float turboPressurePsi, float superchargerPressurePsi,
                             String lightsText, boolean electric, float batterySoc,
-                            float batteryChargeKWh, float batteryCapacityKWh, boolean handbrake) {}
+                            float batteryChargeKWh, float batteryCapacityKWh, boolean handbrake,
+                            boolean absEquipped, boolean absActive) {}
 
     private static volatile HudState state;
     private static double physicsTotalMs;
@@ -44,6 +45,8 @@ public final class ClientVehicleHudRenderer {
                 ? vehicle.horizontalSpeedMps() : vehicle.bodySpeedMps;
         float speedKmh = (float) Math.max(0.0, speedMps * 3.6);
         boolean handbrake = vehicle.electrics.get(ElectricSignals.PARKING_BRAKE_INPUT) > 0.05;
+        boolean absEquipped = vehicle.wheels.hasAbs();
+        boolean absActive = vehicle.wheels.isAbsActive();
         state = new HudState(vehicleId,
                 vehicle.powertrain.debugEngineRPM(),
                 vehicle.powertrain.debugMaxRPM(),
@@ -57,7 +60,7 @@ public final class ClientVehicleHudRenderer {
                 electric ? vehicle.powertrain.debugBatterySOC() : Float.NaN,
                 electric ? vehicle.powertrain.debugBatteryChargeKWh() : Float.NaN,
                 electric ? vehicle.powertrain.debugBatteryCapacityKWh() : Float.NaN,
-                handbrake);
+                handbrake, absEquipped, absActive);
     }
 
     private static String lightsText(VehicleLighting lighting) {
@@ -236,10 +239,25 @@ public final class ClientVehicleHudRenderer {
         int gearColor = "R".equalsIgnoreCase(gear) ? 0xFFFF6B6B : 0xFFFFFFFF;
         drawScaledCenteredText(context, client, gear, cx, cy - 6, 1.15f, gearColor);
 
-        context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("LC  TCR  ABS"),
-                cx - 6, cy - 29, 0x887E8899);
+        int lampY = cy - 29;
+        String lc = "LC";
+        String tcr = "TCR";
+        String abs = "ABS";
+        int gap = 8;
+        int lcWidth = client.textRenderer.getWidth(lc);
+        int tcrWidth = client.textRenderer.getWidth(tcr);
+        int absWidth = client.textRenderer.getWidth(abs);
+        int lampX = cx - 8 - (lcWidth + gap + tcrWidth + gap + absWidth) / 2;
+        context.drawTextWithShadow(client.textRenderer, Text.literal(lc), lampX, lampY, 0x887E8899);
+        lampX += lcWidth + gap;
+        context.drawTextWithShadow(client.textRenderer, Text.literal(tcr), lampX, lampY, 0x887E8899);
+        lampX += tcrWidth + gap;
+        // ABS lamp: dark when the vehicle has no ABS, grey on standby, amber/red while regulating.
+        int absColor = snapshot.absActive() ? 0xFFFFB020
+                : (snapshot.absEquipped() ? 0xFF9AA6B8 : 0x557E8899);
+        context.drawTextWithShadow(client.textRenderer, Text.literal(abs), lampX, lampY, absColor);
         context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("(P)"),
-                cx + 31, cy - 29, snapshot.handbrake() ? 0xFFFF4040 : 0x557E8899);
+                cx + 33, cy - 29, snapshot.handbrake() ? 0xFFFF4040 : 0x557E8899);
 
         context.drawCenteredTextWithShadow(client.textRenderer, Text.literal("KM/H"),
                 cx, cy + 15, 0xFF9AA6B8);

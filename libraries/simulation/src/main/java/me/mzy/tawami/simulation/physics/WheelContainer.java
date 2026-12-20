@@ -38,6 +38,26 @@ public class WheelContainer {
     public float[] serviceBrakeTorque = new float[INIT_WHEEL_CAP];
     public float[] brakeAngle = new float[INIT_WHEEL_CAP];
 
+    // ABS (anti-lock braking). JBeam marks the system on wheel rows ("enableABS") or, for
+    // BeamNG *_ABS parts, with a single vehicle-wide {"enableABS": true} table cell.
+    public static final float DEFAULT_ABS_SLIP_RATIO_TARGET = 0.15f;
+    public static final float DEFAULT_ABS_HZ = 10.0f;
+    /** Vehicle speed below which ABS hands brake control back to the pedal (m/s). */
+    public static final float ABS_MIN_SPEED_MPS = 2.5f;
+    public boolean absPartRequested;
+    public boolean[] enableABS = new boolean[INIT_WHEEL_CAP];
+    public float[] absSlipRatioTarget = new float[INIT_WHEEL_CAP];
+    public float[] absHz = new float[INIT_WHEEL_CAP];
+    /** Current ABS valve position: 1 = full pedal pressure, 0 = fully released. */
+    public float[] absModulation = new float[INIT_WHEEL_CAP];
+    /** True while ABS is releasing pressure on this wheel (drives the HUD lamp). */
+    public boolean[] absActive = new boolean[INIT_WHEEL_CAP];
+    /** True while the pressure dump phase is running; cleared to rebuild pressure. */
+    public boolean[] absDumping = new boolean[INIT_WHEEL_CAP];
+    /** 0 = follow the vehicle's JBeam data, 1 = force on, -1 = force off. */
+    public volatile int absMode = 0;
+    private final double[] absSpeedScratch = new double[1];
+
     // 轮胎节点摩擦参数
     public float[] frictionCoef         = new float[INIT_WHEEL_CAP];
     public float[] slidingFrictionCoef  = new float[INIT_WHEEL_CAP];
@@ -126,6 +146,12 @@ public class WheelContainer {
             brakePressureOutDelay = Utility.expand(brakePressureOutDelay, newSize);
             serviceBrakeTorque = Utility.expand(serviceBrakeTorque, newSize);
             brakeAngle = Utility.expand(brakeAngle, newSize);
+            enableABS = Utility.expand(enableABS, newSize);
+            absSlipRatioTarget = Utility.expand(absSlipRatioTarget, newSize);
+            absHz = Utility.expand(absHz, newSize);
+            absModulation = Utility.expand(absModulation, newSize);
+            absActive = Utility.expand(absActive, newSize);
+            absDumping = Utility.expand(absDumping, newSize);
 
             torqueCouplingNode = expandReactionArray(torqueCouplingNode, newSize);
             torqueArmNode = expandReactionArray(torqueArmNode, newSize);
@@ -512,7 +538,10 @@ public class WheelContainer {
             float rate = delay > 1.0e-6f ? maximum / delay : Float.POSITIVE_INFINITY;
             serviceBrakeTorque[wheel] = moveTowards(serviceBrakeTorque[wheel], target, rate * dt);
 
-            float capacity = Math.max(serviceBrakeTorque[wheel], parkingTorque[wheel] * parkingInput);
+            // ABS only modulates the pedal (service) pressure; the handbrake keeps its
+            // authored parking torque so it can still lock the rear wheels when pulled.
+            float serviceTorque = applyAbs(wheel, serviceBrakeTorque[wheel], dt);
+            float capacity = Math.max(serviceTorque, parkingTorque[wheel] * parkingInput);
             float stiffness = Math.max(Math.max(brakeTorque[wheel], parkingTorque[wheel]), 1.0f)
                     * brakeSpring[wheel];
             if (capacity <= 1.0e-8f || stiffness <= 1.0e-8f) {
@@ -537,6 +566,81 @@ public class WheelContainer {
             // torque, distributed over nodeArm/nodeCoupling (no-op without a nodeArm).
             applyBrakeReaction(wheel, wheelTorque);
         }
+    }
+
+    /** True when ABS is fitted and enabled for this wheel (JBeam data or the per-vehicle override). */
+    public boolean absEnabled(int wheel) {
+        if (wheel < 0 || wheel >= count || tireRadius[wheel] <= 0.0f) return false;
+        int mode = absMode;
+        if (mode > 0) return true;
+        if (mode < 0) return false;
+        return absPartRequested || enableABS[wheel];
+    }
+
+    /** True when at least one wheel has ABS (HUD lamp availability). */
+    public boolean hasAbs() {
+        for (int i = 0; i < count; i++) if (absEnabled(i)) return true;
+        return false;
+    }
+
+    /** True while ABS is actively dumping brake pressure on at least one wheel. */
+    public boolean isAbsActive() {
+        for (int i = 0; i < count; i++) if (absActive[i]) return true;
+        return false;
+    }
+
+    /**
+     * Anti-lock valve: estimates the brake slip ratio of one wheel from its hub angular
+     * velocity and the ground speed along the rolling direction and chops the service
+     * brake torque whenever the wheel starts turning slower than the road. The pressure
+     * is dumped quickly, then rebuilt at the ABS cycle frequency ({@code absHz}) until
+     * the wheel slips again, which keeps the tire near its slip-ratio target
+     * ({@code absSlipRatioTarget}) instead of locking up.
+     */
+    private float applyAbs(int wheel, float serviceTorque, float dt) {
+        int mode = absMode;
+        boolean enabled = tireRadius[wheel] > 0.0f
+                && (mode > 0 || (mode == 0 && (absPartRequested || enableABS[wheel])));
+        if (!enabled || serviceTorque <= 1.0e-3f) {
+            absActive[wheel] = false;
+            absDumping[wheel] = false;
+            absModulation[wheel] = 1.0f;
+            return serviceTorque;
+        }
+        float omega = sampleAngularVelocity(wheel, absSpeedScratch);
+        double ground = absSpeedScratch[0];
+        if (!Double.isFinite(ground) || ground < ABS_MIN_SPEED_MPS) {
+            // Walking pace: hand the brake back to the pedal like a real ABS does.
+            absActive[wheel] = false;
+            absDumping[wheel] = false;
+            absModulation[wheel] = 1.0f;
+            return serviceTorque;
+        }
+        double surface = Math.abs(omega) * tireRadius[wheel];
+        float slip = (float) ((ground - surface) / ground); // > 0 while the tire turns slower than the road
+        float target = absSlipRatioTarget[wheel] > 0.0f ? absSlipRatioTarget[wheel] : DEFAULT_ABS_SLIP_RATIO_TARGET;
+        float threshold = Math.clamp(target, 0.03f, 0.6f);
+        float hz = Math.clamp(absHz[wheel] > 0.0f ? absHz[wheel] : DEFAULT_ABS_HZ, 1.0f, 30.0f);
+        float modulation = absModulation[wheel];
+        if (!absDumping[wheel] && slip > threshold) {
+            absDumping[wheel] = true;
+            absActive[wheel] = true;
+        }
+        if (absDumping[wheel]) {
+            float releaseRate = Math.max(20.0f, hz * 6.0f);
+            modulation = Math.max(0.0f, modulation - releaseRate * dt);
+            if (modulation <= 0.0f || slip <= threshold * 0.35f) {
+                absDumping[wheel] = false; // let the wheel spin back up, then re-apply
+            }
+        } else if (absActive[wheel]) {
+            float buildRate = Math.max(1.0f, hz * 1.5f);
+            modulation = Math.min(1.0f, modulation + buildRate * dt);
+            if (modulation >= 1.0f && slip <= threshold * 0.6f) {
+                absActive[wheel] = false; // full pressure restored and the wheel is still gripping
+            }
+        }
+        absModulation[wheel] = modulation;
+        return serviceTorque * modulation;
     }
 
     static float calculateServiceBrakeTorque(float maximum, float input, float split, float splitCoef) {
@@ -585,6 +689,9 @@ public class WheelContainer {
             isDeflated[i] = false;
             serviceBrakeTorque[i] = 0.0f;
             brakeAngle[i] = 0.0f;
+            absModulation[i] = 1.0f;
+            absActive[i] = false;
+            absDumping[i] = false;
             prevVolume[i] = initialVolume[i];
             normalSign[i] = 1.0f;
         }

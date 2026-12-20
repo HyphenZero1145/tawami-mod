@@ -78,6 +78,10 @@ final class PressureWheelRuntimeBuilder {
         wheels.brakeInputSplit[wheel]=1; wheels.brakeSplitCoef[wheel]=1;
         wheels.brakeTorque[wheel]=0; wheels.parkingTorque[wheel]=0; wheels.brakeSpring[wheel]=10;
         wheels.brakeAngle[wheel]=0; wheels.serviceBrakeTorque[wheel]=0;
+        wheels.enableABS[wheel]=false;
+        wheels.absSlipRatioTarget[wheel]=WheelContainer.DEFAULT_ABS_SLIP_RATIO_TARGET;
+        wheels.absHz[wheel]=WheelContainer.DEFAULT_ABS_HZ;
+        wheels.absModulation[wheel]=1; wheels.absActive[wheel]=false; wheels.absDumping[wheel]=false;
         int base=wheel*WheelContainer.MAX_RAYS;
         for (int slot=0;slot<rays;slot++) {
             wheels.hubOuterNodes[base+slot]=ids[slot];
@@ -144,6 +148,10 @@ final class PressureWheelRuntimeBuilder {
         wheels.brakeSpring[wheel]=(float)spec.brakeSpring(); wheels.brakeInputSplit[wheel]=(float)spec.brakeInputSplit();
         wheels.brakeSplitCoef[wheel]=(float)spec.brakeSplitCoef();
         wheels.brakePressureInDelay[wheel]=(float)spec.brakePressureInDelay(); wheels.brakePressureOutDelay[wheel]=(float)spec.brakePressureOutDelay();
+        wheels.enableABS[wheel]=spec.enableABS();
+        wheels.absSlipRatioTarget[wheel]=spec.absSlipRatioTarget()>0
+                ? (float)spec.absSlipRatioTarget() : WheelContainer.DEFAULT_ABS_SLIP_RATIO_TARGET;
+        wheels.absHz[wheel]=spec.absHz()>0 ? (float)spec.absHz() : WheelContainer.DEFAULT_ABS_HZ;
     }
 
     private void registerLink(Hub hub,PhysicsSpecs.WheelTireSpec tire,Link link,int wheel) {

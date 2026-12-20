@@ -24,7 +24,17 @@ public final class JBeamPressureWheelsParser {
         List<String> columns = null;
         for (JsonElement item : table) {
             if (item.isJsonObject()) {
-                overlay(blackboard, item.getAsJsonObject());
+                JsonObject cells = item.getAsJsonObject();
+                overlay(blackboard, cells);
+                for (var cell : cells.entrySet()) {
+                    if ("enableABS".equals(key(cell.getKey())) && cell.getValue().isJsonPrimitive()
+                            && cell.getValue().getAsJsonPrimitive().isBoolean()) {
+                        // BeamNG ABS parts (slotType *_ABS) carry no wheel rows at all: their
+                        // pressureWheels table is just {"enableABS": true}, which switches the
+                        // system on for every wheel of the vehicle.
+                        vehicle.wheels.absPartRequested = cell.getValue().getAsBoolean();
+                    }
+                }
                 continue;
             }
             if (!item.isJsonArray()) continue;
@@ -64,6 +74,13 @@ public final class JBeamPressureWheelsParser {
             wheels.brakeSplitCoef[wheel] = (float) fields.unit("brakeSplitCoef", 1);
             wheels.brakePressureInDelay[wheel] = (float) fields.nonnegative("brakePressureInDelay", 0);
             wheels.brakePressureOutDelay[wheel] = (float) fields.nonnegative("brakePressureOutDelay", 0);
+            // ABS can be enabled per wheel row and/or through the vehicle-wide ABS part flag.
+            wheels.enableABS[wheel] = fields.bool("enableABS", wheels.enableABS[wheel]);
+            wheels.absSlipRatioTarget[wheel] = (float) fields.nonnegative("absSlipRatioTarget",
+                    wheels.absSlipRatioTarget[wheel] > 0.0f ? wheels.absSlipRatioTarget[wheel]
+                            : WheelContainer.DEFAULT_ABS_SLIP_RATIO_TARGET);
+            wheels.absHz[wheel] = (float) fields.positive("absHz",
+                    wheels.absHz[wheel] > 0.0f ? wheels.absHz[wheel] : WheelContainer.DEFAULT_ABS_HZ);
         }
     }
 
@@ -178,7 +195,10 @@ public final class JBeamPressureWheelsParser {
                     f.nonnegative("brakeTorque", 0), f.nonnegative("parkingTorque", 0),
                     f.nonnegative("brakeSpring", 10), false, 0, 0, "", "", 0, "",
                     f.unit("brakeInputSplit", 1), f.unit("brakeSplitCoef", 1),
-                    0, 0, 0, false, 0, 0,
+                    0, 0, 0,
+                    f.bool("enableABS", false),
+                    f.nonnegative("absSlipRatioTarget", WheelContainer.DEFAULT_ABS_SLIP_RATIO_TARGET),
+                    f.positive("absHz", WheelContainer.DEFAULT_ABS_HZ),
                     f.nonnegative("brakePressureInDelay", 0), f.nonnegative("brakePressureOutDelay", 0));
         }
         return new PreparedWheel(hub, tire, arm, f.node("nodeCoupling", vehicle),

@@ -350,16 +350,33 @@ public final class TawamiMenuScreen extends Screen {
         y += ROW_STEP;
 
         int third = (contentWidth - 8) / 3;
+        int quarter = (contentWidth - 12) / 4;
         String clutch = t("Clutch", "自动离合");
         String revMatch = t("RevMatch", "补油匹配");
         String upshiftLift = t("UpshiftLift", "升挡收油");
-        addButton(assistLabel(vehicle, ElectricSignals.AUTO_CLUTCH, clutch), left, y, third,
+        addButton(assistLabel(vehicle, ElectricSignals.AUTO_CLUTCH, clutch), left, y, quarter,
                 ROW_HEIGHT, hasVehicle, () -> toggleAssist(ElectricSignals.AUTO_CLUTCH, t("Auto clutch", "自动离合")));
-        addButton(assistLabel(vehicle, ElectricSignals.AUTO_REV_MATCH, revMatch), left + third + 4, y,
-                third, ROW_HEIGHT, hasVehicle, () -> toggleAssist(ElectricSignals.AUTO_REV_MATCH, t("Rev match", "补油匹配")));
+        addButton(assistLabel(vehicle, ElectricSignals.AUTO_REV_MATCH, revMatch), left + quarter + 4, y,
+                quarter, ROW_HEIGHT, hasVehicle, () -> toggleAssist(ElectricSignals.AUTO_REV_MATCH, t("Rev match", "补油匹配")));
         addButton(assistLabel(vehicle, ElectricSignals.AUTO_UPSHIFT_LIFT, upshiftLift),
-                left + (third + 4) * 2, y, contentWidth - (third + 4) * 2, ROW_HEIGHT, hasVehicle,
+                left + (quarter + 4) * 2, y, quarter, ROW_HEIGHT, hasVehicle,
                 () -> toggleAssist(ElectricSignals.AUTO_UPSHIFT_LIFT, t("Upshift lift", "升挡收油")));
+        int absMode = hasVehicle ? vehicle.wheels.absMode : 0;
+        String absState = absMode > 0 ? t("ABS ON", "ABS 开")
+                : (absMode < 0 ? t("ABS OFF", "ABS 关") : t("ABS AUTO", "ABS 自动"));
+        addButton(absState, left + (quarter + 4) * 3, y, contentWidth - (quarter + 4) * 3, ROW_HEIGHT,
+                hasVehicle, () -> {
+                    SoftBodyVehicle target = targetVehicle();
+                    if (target != null) {
+                        // AUTO follows the vehicle's JBeam ABS part / enableABS flags.
+                        int next = target.wheels.absMode == 0 ? 1 : (target.wheels.absMode > 0 ? -1 : 0);
+                        target.wheels.absMode = next;
+                        String described = next > 0 ? t("on (forced)", "开（强制）")
+                                : (next < 0 ? t("off", "关") : t("auto (vehicle data)", "自动（按车辆数据）"));
+                        setStatus(t("ABS: ", "ABS：") + described, false);
+                    }
+                    rebuild();
+                });
         y += ROW_STEP;
 
         float softness = hasVehicle

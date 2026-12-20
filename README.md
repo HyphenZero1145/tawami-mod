@@ -350,7 +350,11 @@ Working so far:
 1. Node–beam soft-body physics simulation
 2. Constraint types: beams, torsion bars, sliders, couplers, hydro actuators
 3. Collision with the Minecraft voxel world and soft-body ↔ soft-body interaction
-4. Wheels with inflatable tires and compliant braking (non-destructible)
+4. Wheels with inflatable tires and compliant braking (non-destructible):
+   service brake, hold-to-apply handbrake (parking torque), and JBeam-driven
+   ABS (enabled by the vehicle's `*_ABS` part / `enableABS` wheel flag, tuned
+   by `absSlipRatioTarget` and `absHz`; can be forced on or off per vehicle on
+   the F7 Vehicle page)
 5. Partial part damage and breakage: breakable triangles, beam break-groups
    (cascading part loss), deform groups (a damaged part switches to its damaged
    material), and beam plastic deformation

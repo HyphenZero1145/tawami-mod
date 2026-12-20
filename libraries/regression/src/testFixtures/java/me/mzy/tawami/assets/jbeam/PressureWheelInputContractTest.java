@@ -181,14 +181,45 @@ class PressureWheelInputContractTest {
 
     @Test void ignoredPhysicsOptionsCannotEnableUnimplementedFeatures() {
         var p = prepare("""
-                {"enableHubcaps":true,"enableBrakeThermals":true,"enableABS":true,
+                {"enableHubcaps":true,"enableBrakeThermals":true,
                  "triangleCollision":true,"enableTireSupportBeams":true,"maxPressurePSI":100}
                 """);
         assertFalse(p.hub().enableHubcaps());
         assertFalse(p.tire().enableBrakeThermals());
-        assertFalse(p.tire().enableABS());
         assertFalse(p.tire().triCollision());
         assertFalse(p.tire().enableTireSupportBeams());
+    }
+
+    @Test void absFieldsComeFromWheelRowsAndDefaultWhenAbsent() {
+        var withAbs = prepare("{\"enableABS\":true,\"absSlipRatioTarget\":0.18,\"absHz\":7}");
+        assertTrue(withAbs.tire().enableABS());
+        assertEquals(0.18, withAbs.tire().absSlipRatioTarget());
+        assertEquals(7.0, withAbs.tire().absHz());
+
+        var bare = prepare("{\"brakeTorque\":1000}");
+        assertFalse(bare.tire().enableABS());
+        assertEquals(WheelContainer.DEFAULT_ABS_SLIP_RATIO_TARGET, bare.tire().absSlipRatioTarget());
+        assertEquals(WheelContainer.DEFAULT_ABS_HZ, bare.tire().absHz());
+    }
+
+    @Test void absPartCellWithoutRowsEnablesAbsForEveryWheel() {
+        SoftBodyVehicle v = vehicle();
+        JsonObject scope = new JsonObject();
+        parse(array("""
+                [["name","node1","node2"],
+                 ["W","a","b",{"hasTire":true,"tireWeight":12,"brakeTorque":2000,"absSlipRatioTarget":0.18}]]
+                """), v, scope, Map.of());
+        assertEquals(1, v.wheels.count);
+        assertEquals(0.18, v.wheels.absSlipRatioTarget[0], 1e-6);
+        assertFalse(v.wheels.absEnabled(0), "plain wheel rows carry no ABS");
+
+        // A BeamNG *_ABS part is just this table: a header plus {"enableABS": true}, no rows.
+        parse(array("""
+                [["name","hubGroup","group","node1:","node2:","nodeS","nodeArm:","wheelDir"],
+                 {"enableABS":true}]
+                """), v, new JsonObject(), Map.of());
+        assertTrue(v.wheels.absPartRequested);
+        assertTrue(v.wheels.absEnabled(0));
     }
 
     private static JBeamPressureWheelsParser.PreparedWheel prepare(String options) {
