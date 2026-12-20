@@ -101,6 +101,7 @@ public class JBeamAssembler {
                     activeParts.stream().map(entry -> entry.json).toList());
             BeamExpressionContext expressionContext = BeamExpressionContext.of(
                     globalVariables, expressionRoot(assembledData));
+            VehicleLightingParser.parse(assembledData, vehicle);
 
             System.out.println("Starting multi-Pass Assembly");
             System.out.println("Collected " + activeParts.size() + " valid part modules.");

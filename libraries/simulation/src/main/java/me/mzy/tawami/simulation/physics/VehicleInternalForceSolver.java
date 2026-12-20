@@ -154,6 +154,16 @@ public final class VehicleInternalForceSolver {
         // dedicated worker. Run it before node integration so driven-wheel
         // torque participates in this substep.
         v.powertrain.solve(dt, inputs);
+        float lightBrakeInput = (float) inputs.get(v.brakeInputSignalId);
+        float lightParkingBrakeInput = (float) inputs.get(v.parkingBrakeInputSignalId);
+        float evStateOfCharge = v.powertrain.isElectricDrive() ? v.powertrain.debugBatterySOC() : Float.NaN;
+        v.lighting.tick(
+                dt,
+                v.powertrain.debugRunning(),
+                "R".equals(v.powertrain.debugCurrentGearName()),
+                lightBrakeInput,
+                lightParkingBrakeInput,
+                evStateOfCharge);
         v.wheels.applyBrakes(
                 (float) inputs.get(v.brakeInputSignalId),
                 (float) inputs.get(v.parkingBrakeInputSignalId),

@@ -4,6 +4,7 @@ import me.mzy.tawami.simulation.input.DriverInputFilter;
 import me.mzy.tawami.simulation.physics.electrics.ElectricBus;
 import me.mzy.tawami.simulation.physics.electrics.ElectricSignals;
 import me.mzy.tawami.simulation.physics.electrics.ElectricSnapshot;
+import me.mzy.tawami.simulation.physics.lights.VehicleLighting;
 import me.mzy.tawami.simulation.physics.powertrain.PowertrainSystem;
 import me.mzy.tawami.simulation.util.Utility;
 import org.joml.Vector3d;
@@ -52,6 +53,7 @@ public class SoftBodyVehicle {
     public final SlideNodeContainer slidenodes = new SlideNodeContainer();
     public final WheelContainer wheels = new WheelContainer(this);
     public final PowertrainSystem powertrain = new PowertrainSystem(this);
+    public final VehicleLighting lighting = new VehicleLighting();
     /** Standalone BeamNG adaptive damper actuator backend; no drive-mode/electrics dependency. */
     public final AdaptiveDamperActuators adaptiveDampers = new AdaptiveDamperActuators(this);
     public final DriverInputFilter driverInputs = new DriverInputFilter(electrics);
@@ -989,6 +991,7 @@ public class SoftBodyVehicle {
         torsionHydros.reset(torsionbars);
         wheels.reset();
         powertrain.reset();
+        lighting.resetRuntime();
         // Preserve the selected mode, clear pending commands, and re-derive
         // damping from authored values without accumulating mode multipliers.
         adaptiveDampers.reset();
@@ -1023,6 +1026,7 @@ public class SoftBodyVehicle {
         slidenodes.clear();
         wheels.clear();
         powertrain.clear();
+        lighting.clear();
         adaptiveDampers.clear();
         adaptiveDamperSpecs = List.of();
         flexbodies.clear();
