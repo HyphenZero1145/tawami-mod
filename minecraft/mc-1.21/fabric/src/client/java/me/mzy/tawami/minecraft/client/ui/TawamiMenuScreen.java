@@ -21,6 +21,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.SliderWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 import java.util.Locale;
@@ -81,8 +82,18 @@ public final class TawamiMenuScreen extends Screen {
     private static final int MUTED = 0xA0A0A0;
     private static final int OK = 0x66FF98;
     private static final int ERROR = 0xFF6666;
+    private static final int CARD_BG = 0xC0101820;
+    private static final int CARD_BORDER = 0xFF3B9AD9;
+    private static final int IMAGE_BG = 0xFF1A222C;
+    /** Width of the preview card column on the Spawn page; narrower windows fall back to one column. */
+    private static final int THUMB_CARD_WIDTH = 150;
+    private static final int THUMB_CARD_HEIGHT = 103;
+    private static final int THUMB_IMAGE_WIDTH = 136;
+    private static final int THUMB_IMAGE_HEIGHT = 76;
+    private static final int THUMB_COLUMN_GAP = 10;
 
     private final VehicleCatalog catalog;
+    private final VehicleThumbnailCache thumbnails = new VehicleThumbnailCache();
     private final List<String> colorNames = VehiclePaintColor.colorNames();
     private Page page = Page.SPAWN;
     private int vehicleIndex;
@@ -146,6 +157,7 @@ public final class TawamiMenuScreen extends Screen {
     @Override
     public void removed() {
         super.removed();
+        thumbnails.close();
         TawamiConfigManager.save();
     }
 
@@ -171,43 +183,50 @@ public final class TawamiMenuScreen extends Screen {
         }
     }
 
+    private boolean spawnShowsThumbnailColumn() {
+        return contentWidth >= 350;
+    }
+
     private void buildSpawnPage() {
         List<String> vehicles = catalog.vehicleNames();
+        boolean thumbnailColumn = spawnShowsThumbnailColumn();
+        int columnLeft = thumbnailColumn ? left + THUMB_CARD_WIDTH + THUMB_COLUMN_GAP : left;
+        int columnWidth = thumbnailColumn ? contentWidth - THUMB_CARD_WIDTH - THUMB_COLUMN_GAP : contentWidth;
         int y = contentTop;
         int arrow = 22;
         String vehicleName = selectedVehicleName();
-        addButton("<", left, y, arrow, ROW_HEIGHT, vehicles.size() > 1,
+        addButton("<", columnLeft, y, arrow, ROW_HEIGHT, vehicles.size() > 1,
                 () -> cycleVehicle(-1));
         addButton(vehicleName.isEmpty() ? t("No vehicles found", "未找到车辆") : vehicleName,
-                left + arrow + 2, y, contentWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, vehicles.size() > 1,
+                columnLeft + arrow + 2, y, columnWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, vehicles.size() > 1,
                 () -> cycleVehicle(1));
-        addButton(">", left + contentWidth - arrow, y, arrow, ROW_HEIGHT, vehicles.size() > 1,
+        addButton(">", columnLeft + columnWidth - arrow, y, arrow, ROW_HEIGHT, vehicles.size() > 1,
                 () -> cycleVehicle(1));
         y += ROW_STEP;
 
         List<String> pcs = catalog.pcFiles(vehicleName);
         String pcName = selectedPcFile(pcs);
         String defaultConfig = t("(default config)", "(默认配置)");
-        addButton("<", left, y, arrow, ROW_HEIGHT, pcs.size() > 1,
+        addButton("<", columnLeft, y, arrow, ROW_HEIGHT, pcs.size() > 1,
                 () -> cyclePc(pcs, -1));
         addButton(pcs.isEmpty() ? defaultConfig : (pcName.isEmpty() ? defaultConfig : pcName),
-                left + arrow + 2, y, contentWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, pcs.size() > 1,
+                columnLeft + arrow + 2, y, columnWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, pcs.size() > 1,
                 () -> cyclePc(pcs, 1));
-        addButton(">", left + contentWidth - arrow, y, arrow, ROW_HEIGHT, pcs.size() > 1,
+        addButton(">", columnLeft + columnWidth - arrow, y, arrow, ROW_HEIGHT, pcs.size() > 1,
                 () -> cyclePc(pcs, 1));
         y += ROW_STEP;
 
         String colorName = selectedColorName();
-        addButton("<", left, y, arrow, ROW_HEIGHT, colorNames.size() > 1,
+        addButton("<", columnLeft, y, arrow, ROW_HEIGHT, colorNames.size() > 1,
                 () -> cycleColor(-1));
-        addButton(t("Paint: ", "车漆：") + colorName, left + arrow + 2, y,
-                contentWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, colorNames.size() > 1,
+        addButton(t("Paint: ", "车漆：") + colorName, columnLeft + arrow + 2, y,
+                columnWidth - (arrow + 2) * 2 - 4, ROW_HEIGHT, colorNames.size() > 1,
                 () -> cycleColor(1));
-        addButton(">", left + contentWidth - arrow, y, arrow, ROW_HEIGHT, colorNames.size() > 1,
+        addButton(">", columnLeft + columnWidth - arrow, y, arrow, ROW_HEIGHT, colorNames.size() > 1,
                 () -> cycleColor(1));
         y += ROW_STEP;
 
-        TextFieldWidget field = new TextFieldWidget(textRenderer, left, y, contentWidth - 54, ROW_HEIGHT,
+        TextFieldWidget field = new TextFieldWidget(textRenderer, columnLeft, y, columnWidth - 54, ROW_HEIGHT,
                 Text.literal(t("Hex color", "Hex 颜色")));
         field.setMaxLength(12);
         field.setPlaceholder(Text.literal(t("#RRGGBB (optional override)", "#RRGGBB（可选自定义）")));
@@ -215,14 +234,95 @@ public final class TawamiMenuScreen extends Screen {
         field.setChangedListener(value -> hexInput = value);
         hexField = field;
         addDrawableChild(field);
-        addButton(t("Clear", "清除"), left + contentWidth - 50, y, 50, ROW_HEIGHT, !hexInput.isEmpty(), () -> {
+        addButton(t("Clear", "清除"), columnLeft + columnWidth - 50, y, 50, ROW_HEIGHT, !hexInput.isEmpty(), () -> {
             hexInput = "";
             if (hexField != null) hexField.setText("");
         });
         y += ROW_STEP;
 
-        addButton(t("Spawn Vehicle", "生成车辆"), left, y, contentWidth, ROW_HEIGHT, !vehicleName.isEmpty(),
+        addButton(t("Spawn Vehicle", "生成车辆"), columnLeft, y, columnWidth, ROW_HEIGHT, !vehicleName.isEmpty(),
                 () -> spawnVehicle(vehicleName, pcName));
+    }
+
+    /** Draws the selected vehicle's preview card (thumbnail + name + position) on the Spawn page. */
+    private void renderSpawnPreview(DrawContext context) {
+        if (!spawnShowsThumbnailColumn()) {
+            return;
+        }
+        int cardX = left;
+        int cardY = contentTop;
+        int imageX = cardX + (THUMB_CARD_WIDTH - THUMB_IMAGE_WIDTH) / 2;
+        int imageY = cardY + 7;
+        context.fill(cardX, cardY, cardX + THUMB_CARD_WIDTH, cardY + THUMB_CARD_HEIGHT, CARD_BG);
+        context.drawBorder(cardX, cardY, THUMB_CARD_WIDTH, THUMB_CARD_HEIGHT, CARD_BORDER);
+
+        List<String> vehicles = catalog.vehicleNames();
+        String vehicleName = vehicles.isEmpty() ? "" : selectedVehicleName();
+        String pcName = vehicles.isEmpty() ? "" : selectedPcFile(catalog.pcFiles(vehicleName));
+        VehicleThumbnailCache.Texture texture = vehicles.isEmpty() ? null
+                : thumbnails.get(client, catalog, vehicleName, pcName);
+        if (texture != null && texture.present()) {
+            context.drawTexture(texture.id(), imageX, imageY, THUMB_IMAGE_WIDTH, THUMB_IMAGE_HEIGHT,
+                    0.0f, 0.0f, texture.width(), texture.height(), texture.width(), texture.height());
+        } else {
+            context.fill(imageX, imageY, imageX + THUMB_IMAGE_WIDTH, imageY + THUMB_IMAGE_HEIGHT, IMAGE_BG);
+            context.drawCenteredTextWithShadow(textRenderer,
+                    Text.literal(vehicles.isEmpty() ? t("No vehicles", "无车辆") : t("No preview", "无缩略图")),
+                    imageX + THUMB_IMAGE_WIDTH / 2, imageY + THUMB_IMAGE_HEIGHT / 2 - 4, MUTED);
+        }
+
+        String label = vehicleName.isEmpty() ? "-" : vehicleName;
+        context.drawCenteredTextWithShadow(textRenderer,
+                Text.literal(textRenderer.trimToWidth(label, THUMB_CARD_WIDTH - 12)),
+                cardX + THUMB_CARD_WIDTH / 2, imageY + THUMB_IMAGE_HEIGHT + 5, TEXT);
+        if (!vehicles.isEmpty()) {
+            int position = Math.floorMod(vehicleIndex, vehicles.size()) + 1;
+            String footer = String.format(Locale.ROOT, "%d / %d · %s", position, vehicles.size(),
+                    t("scroll to browse", "滚轮切换"));
+            context.drawCenteredTextWithShadow(textRenderer, Text.literal(footer),
+                    cardX + THUMB_CARD_WIDTH / 2, cardY + THUMB_CARD_HEIGHT + 5, MUTED);
+        }
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (page == Page.SPAWN && verticalAmount != 0.0) {
+            int direction = verticalAmount > 0.0 ? -1 : 1;
+            if (hasShiftDown()) {
+                cyclePc(catalog.pcFiles(selectedVehicleName()), direction);
+            } else {
+                cycleVehicle(direction);
+            }
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (page == Page.SPAWN && (hexField == null || !hexField.isFocused())) {
+            switch (keyCode) {
+                case GLFW.GLFW_KEY_LEFT -> {
+                    cycleVehicle(-1);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_RIGHT -> {
+                    cycleVehicle(1);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_UP -> {
+                    cyclePc(catalog.pcFiles(selectedVehicleName()), -1);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_DOWN -> {
+                    cyclePc(catalog.pcFiles(selectedVehicleName()), 1);
+                    return true;
+                }
+                default -> {
+                }
+            }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     private void buildVehiclePage() {
@@ -535,6 +635,10 @@ public final class TawamiMenuScreen extends Screen {
         super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, Text.literal(t("Tawami Menu", "Tawami 菜单")),
                 this.width / 2, top, TEXT);
+
+        if (page == Page.SPAWN) {
+            renderSpawnPreview(context);
+        }
 
         if (page == Page.VEHICLE || page == Page.LIGHTS) {
             SoftBodyVehicle vehicle = targetVehicle();

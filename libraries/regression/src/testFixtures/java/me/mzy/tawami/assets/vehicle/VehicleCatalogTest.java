@@ -10,7 +10,10 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class VehicleCatalogTest {
     @TempDir
@@ -66,5 +69,55 @@ class VehicleCatalogTest {
         zip.putNextEntry(new ZipEntry(path));
         zip.write("not parsed".getBytes());
         zip.closeEntry();
+    }
+
+    @Test
+    void resolvesPerConfigThumbnailThenGenericFallbacks() throws IOException {
+        Path folder = tempDir.resolve("mods");
+        write(folder.resolve("pickup/vehicles/Pickup/pickup.jbeam"));
+        write(folder.resolve("pickup/vehicles/Pickup/D15.pc"));
+        write(folder.resolve("pickup/vehicles/Pickup/offroad.pc"));
+        write(folder.resolve("pickup/vehicles/Pickup/D15.jpg"), "d15-jpg");
+        write(folder.resolve("pickup/vehicles/Pickup/Default.jpg"), "pickup-default");
+        write(folder.resolve("midsize/vehicles/midsize/midsize.jbeam"));
+        write(folder.resolve("midsize/vehicles/midsize/Base.pc"));
+        write(folder.resolve("midsize/vehicles/midsize/Base.PNG"), "base-png");
+        write(folder.resolve("midsize/vehicles/midsize/base.jpg"), "base-jpg");
+        write(folder.resolve("midsize/vehicles/midsize/logo.png"), "logo");
+        write(folder.resolve("midsize/vehicles/midsize/midsize.jpg"), "midsize-jpg");
+        write(folder.resolve("novisual/vehicles/novisual/novisual.jbeam"));
+        write(folder.resolve("novisual/vehicles/novisual/only.pc"));
+
+        VehicleCatalog catalog = VehicleCatalog.scan(List.of(folder.toFile()));
+
+        VehicleCatalog.Thumbnail d15 = catalog.thumbnail("Pickup", "D15.pc");
+        assertNotNull(d15);
+        assertArrayEquals("d15-jpg".getBytes(), d15.bytes());
+        assertEquals("vehicles/pickup/d15.jpg", d15.path());
+        assertEquals("vehicles/pickup/d15.jpg", catalog.thumbnailPath("pickup", "D15.pc"));
+
+        // Config without its own picture falls back to default.*, never to unrelated textures.
+        VehicleCatalog.Thumbnail offroad = catalog.thumbnail("PICKUP", "offroad.pc");
+        assertNotNull(offroad);
+        assertArrayEquals("pickup-default".getBytes(), offroad.bytes());
+        assertEquals("vehicles/pickup/default.jpg", offroad.path());
+
+        // Same base name with .jpg and .png: jpg is preferred.
+        VehicleCatalog.Thumbnail base = catalog.thumbnail("midsize", "Base.pc");
+        assertNotNull(base);
+        assertArrayEquals("base-jpg".getBytes(), base.bytes());
+
+        // No config selected yet: default.* first, then <series>.jpg.
+        assertArrayEquals("midsize-jpg".getBytes(), catalog.thumbnail("midsize", "").bytes());
+
+        // No usable preview image at all.
+        assertNull(catalog.thumbnail("novisual", "only.pc"));
+        assertNull(catalog.thumbnail("missing", "x.pc"));
+        assertNull(catalog.thumbnail(null, "x.pc"));
+    }
+
+    private static void write(Path path, String content) throws IOException {
+        Files.createDirectories(path.getParent());
+        Files.writeString(path, content);
     }
 }
